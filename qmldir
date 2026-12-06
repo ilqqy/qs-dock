@@ -1,0 +1,10 @@
+module QsDock
+singleton ConfigService 1.0 ConfigService.qml
+singleton ThemeService 1.0 ThemeService.qml
+singleton AppService 1.0 AppService.qml
+Dock 1.0 Dock.qml
+DockIcon 1.0 DockIcon.qml
+DockContextMenu 1.0 DockContextMenu.qml
+DownloadsPopup 1.0 DownloadsPopup.qml
+Settings 1.0 Settings.qml
+AppPicker 1.0 AppPicker.qml

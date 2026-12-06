@@ -1,0 +1,8 @@
+result
+result-*
+.qmlls.ini
+*.log
+*.swp
+*~
+.DS_Store
+.direnv/
