@@ -1,80 +1,80 @@
-# QS Dock — macOS-style Dock для NixOS + Hyprland (Quickshell + QML)
+# QS Dock — macOS-style Dock for Hyprland (Quickshell + QML)
 
-Полноценный, минималистичный и аппаратно ускоренный Dock для **Hyprland (Wayland)** на **Quickshell 0.3+ / Qt 6 / QML** с живой интеграцией **Pywal**, плавным увеличением иконок в стиле macOS, контекстными меню, Drag & Drop и полностью графическим окном настроек.
+A sleek, hardware-accelerated macOS-inspired dock for **Hyprland (Wayland)** built with **Quickshell 0.3+ / Qt 6 / QML**. Features live **Pywal** theming, 240 FPS Apple-style magnification physics, iOS-style context menus, a macOS Downloads stack & Trash section, Drag & Drop reordering, and a full graphical Settings window.
 
-Поддерживает как **Hyprland 0.55+ (Lua)**, так и классический `hyprland.conf`.
-
----
-
-## Скриншоты
-
-![Графические настройки QS Dock](assets/settings.png)
+Supports both **Hyprland 0.55+ (Lua)** and classic `hyprland.conf`.
 
 ---
 
-## Возможности
+## Screenshot
 
-- **Визуальный стиль macOS / iOS**: плавающая полупрозрачная стеклянная панель по центру нижней грани экрана, нативное размытие Hyprland (`qs-dock` и `qs-dock-menu`), двойная стеклянная рамка, верхний глянцевый блик и автоматическая подстройка ширины.
-- **Физика анимаций Apple (240 FPS)**:
-  - Косинусная волна увеличения с синхронным раздвижением соседних иконок (Parting Wave) без лагов, без пересоздания Wayland-маски и без аллокаций памяти на кадрах.
-  - Физический выезд/скрытие панели по кривой CoreAnimation (`cubic-bezier`).
-  - Гравитационная анимация подпрыгивания (launch bounce) с упругим приседанием при запуске приложения.
-  - Плавный Drag & Drop закреплённых иконок.
-- **Секция «Загрузки» и «Корзина» в стиле macOS**:
-  - Стек последних файлов из `~/Downloads` в iOS-попапе с превью картинок и SVG, размерами, датами и открытием в один клик.
-  - Иконка корзины с индикатором наполненности (`user-trash` / `user-trash-full`) и очисткой через контекстное меню.
-- **Контекстное меню в стиле iOS `UIContextMenu`**:
-  - Векторные SF-style иконки справа, секционные разделители, список открытых окон с переключением и закрытием отдельных окон, «Новое окно», «Закрепить / Открепить», «Закрыть окно», «Добавить приложение», «Настройки Dock».
-- **Умное скрытие на воркспейсах**:
-  - Режим «Всегда открыт на пустых воркспейсах, скрывать при наличии окон», классическое автоскрытие, Intellihide при перекрытии окнами и настройка поведения в полноэкранном режиме.
-- **Живая интеграция с Pywal**:
-  - Автоматически отслеживает `~/.cache/wal/colors.json` и плавно анимирует переход палитры без перезапуска.
-  - Автоматический расчёт WCAG-контрастности — одинаково отличная читаемость при тёмных и светлых обоях.
-  - Оригинальные иконки приложений никогда не перекрашиваются.
-  - Встроенная резервная палитра и режим собственной палитры с 6 готовыми пресетами.
-- **Нативная интеграция с Hyprland и XDG**:
-  - Список приложений через `DesktopEntries` API Quickshell (Nix, Flatpak, XDG, Steam-игры и Web-приложения / PWA).
-  - Поддержка Hyprland 0.55+ Lua и классического `hyprland.conf`.
-  - Точная маска ввода (`Region`) — прозрачные области вокруг панели никогда не перехватывают клики.
-- **Полноценное графическое окно настроек** (вкладки «Приложения», «Внешний вид», «Поведение»): все изменения применяются мгновенно и автоматически сохраняются в `$XDG_CONFIG_HOME/qs-dock/config.json`.
+![QS Dock Settings](assets/settings.png)
 
 ---
 
-## Архитектура проекта
+## Features
 
-| Файл | Назначение |
+- **macOS / iOS Visual Language**: Floating frosted-glass pill centered at the bottom edge of the screen with native Hyprland layer blur (`qs-dock` and `qs-dock-menu`), dual glass border, top specular highlight, and dynamic pill sizing.
+- **Apple-Inspired 240 FPS Animation Physics**:
+  - Cosine magnification wave with synchronized neighbor parting ("Parting Wave") — zero per-frame allocations and zero Wayland input-mask churn.
+  - Smooth CoreAnimation `cubic-bezier` slide-in/out transitions.
+  - Elastic gravity-based launch bounce with press anticipation.
+  - Smooth Drag & Drop reordering for pinned apps.
+- **macOS-Style Downloads Stack & Trash**:
+  - Recent files from `~/Downloads` in a floating iOS-style popover with image & SVG thumbnails, file sizes, timestamps, and one-click open.
+  - Live Trash indicator (`user-trash` / `user-trash-full`) with right-click *Empty Trash* action.
+- **iOS `UIContextMenu`-Style Context Menus**:
+  - Crisp SF-style vector icons, grouped sections, open window list with focus & individual close buttons, *New Window*, *Pin / Unpin*, *Close*, *Add Application*, and *Dock Settings*.
+- **Smart Workspace Visibility**:
+  - Always visible on empty workspaces and auto-hides when windows are open (`hideWhenOccupied`), plus classic auto-hide, window-overlap Intellihide, and configurable fullscreen behavior.
+- **Live Pywal Integration**:
+  - Watches `~/.cache/wal/colors.json` and smoothly transitions colors without restarting.
+  - Automatic WCAG contrast calculation for legibility on both dark and light wallpapers.
+  - Original application icons are never tinted.
+  - Built-in fallback palette plus a Custom Palette mode with 6 presets.
+- **Native Hyprland & XDG Integration**:
+  - App discovery via Quickshell's `DesktopEntries` API (Nix, Flatpak, XDG, Steam games, and Web Apps / PWAs).
+  - Compatible with Hyprland 0.55+ Lua and classic `hyprland.conf`.
+  - Precise Wayland input mask (`Region`) so transparent areas around the dock never intercept clicks.
+- **Graphical Settings Window** (*Apps*, *Appearance*, *Behavior* tabs): all changes apply live and are atomically persisted to `$XDG_CONFIG_HOME/qs-dock/config.json`.
+
+---
+
+## Project Structure
+
+| File | Description |
 | --- | --- |
-| `shell.qml` | Точка входа (`ShellRoot`), выбор мониторов (`Variants`), ленивая загрузка `Settings`, `IpcHandler` |
-| `Dock.qml` | Плавающая панель (`PanelWindow`, `WlrLayershell`), маска ввода, размытие, авто-/смарт-скрытие, Drag & Drop, tooltip |
-| `DockIcon.qml` | Иконка приложения, косинусная волна увеличения, launch-bounce, индикаторы окон, интерактивность |
-| `DockContextMenu.qml` | Контекстное меню в стиле iOS `UIContextMenu` (`PanelWindow` + `HyprlandFocusGrab`) |
-| `DownloadsPopup.qml` | Всплывающий стек последних файлов из `~/Downloads` с превью картинок |
-| `Settings.qml` | Графическое окно настроек (`FloatingWindow`) в стиле macOS System Settings |
-| `AppPicker.qml` | Выбор и поиск установленных приложений (Nix, Flatpak, XDG) с фильтром по категориям |
-| `AppService.qml` | Singleton-сервис: индексация `DesktopEntries`, событийная синхронизация окон Hyprland, расчёт перекрытия окон |
-| `ThemeService.qml` | Singleton-сервис: live-наблюдение за Pywal, расчёт WCAG-контрастности, плавные переходы цветов |
-| `ConfigService.qml` | Singleton-сервис: хранение и автосохранение настроек в XDG JSON, управление автозапуском systemd |
-| `flake.nix`, `nix/` | Пакет Nix, `nix run`, `devShell`, модули Home Manager и NixOS |
+| `shell.qml` | Entry point (`ShellRoot`), monitor `Variants`, lazy `Settings` loader, `IpcHandler` |
+| `Dock.qml` | Floating dock bar (`PanelWindow`, `WlrLayershell`), input mask, auto-/smart-hide, Drag & Drop, tooltip |
+| `DockIcon.qml` | App icon delegate, cosine magnification wave, launch bounce, running indicators, pointer handling |
+| `DockContextMenu.qml` | iOS `UIContextMenu`-style context menu (`PanelWindow` + `HyprlandFocusGrab`) |
+| `DownloadsPopup.qml` | Recent `~/Downloads` popover stack with image & SVG thumbnails |
+| `Settings.qml` | macOS System Settings-style graphical configuration window (`FloatingWindow`) |
+| `AppPicker.qml` | Searchable installed-apps picker (Nix, Flatpak, XDG) with category filters |
+| `AppService.qml` | Singleton service: `DesktopEntries` indexing, event-driven Hyprland window sync, overlap detection |
+| `ThemeService.qml` | Singleton service: live Pywal file watcher, WCAG contrast adaptation, smooth color transitions |
+| `ConfigService.qml` | Singleton service: XDG JSON persistence and systemd autostart management |
+| `flake.nix`, `nix/` | Nix package wrapper, `nix run`, `devShell`, Home Manager & NixOS modules |
 
 ---
 
-## Быстрый запуск (без пересборки NixOS)
+## Quick Start
 
-### Вариант 1 — через `nix run` (рекомендуемый)
+### Option 1 — via `nix run` (recommended)
 
-Напрямую с GitHub:
+Directly from GitHub:
 
 ```bash
 nix run github:ilqqy/qs-dock
 ```
 
-Или локально из `~/qs-dock`:
+Or from a local checkout:
 
 ```bash
 nix run ~/qs-dock
 ```
 
-### Вариант 2 — напрямую через уже установленный `quickshell`
+### Option 2 — directly with an existing `quickshell` installation
 
 ```bash
 quickshell --path ~/qs-dock --no-duplicate
@@ -82,11 +82,11 @@ quickshell --path ~/qs-dock --no-duplicate
 
 ---
 
-## Размытие фона в Hyprland (Blur Layer Rule)
+## Hyprland Frosted-Glass Blur Rules
 
-Dock использует `WlrLayershell.namespace = "qs-dock"` и `BackgroundEffect.blurRegion`. Чтобы Hyprland применял нативное размытие (`blur`) и отключал системную анимацию слоя поверх плавной QML-анимации Dock, добавьте правило слоя в вашу конфигурацию Hyprland.
+QS Dock uses the `qs-dock` and `qs-dock-menu` `wlr-layer-shell` namespaces. Add the following layer rules to enable native Hyprland frosted-glass blur and disable Hyprland's default layer slide animation (since QS Dock animates itself in QML).
 
-### Для `hyprland.lua` (Hyprland 0.55+, как в вашей системе)
+### For `hyprland.lua` (Hyprland 0.55+)
 
 ```lua
 layer("qs-dock", {
@@ -100,7 +100,7 @@ layer("qs-dock-menu", {
   no_anim = true,
 })
 
--- Опционально: открывать окно настроек плавающим по центру экрана
+-- Optional: float and center the Settings window
 window({ title = "^QS Dock — Настройки$" }, {
   float = true,
   center = true,
@@ -108,21 +108,23 @@ window({ title = "^QS Dock — Настройки$" }, {
 })
 ```
 
-### Для классического `hyprland.conf`
+### For classic `hyprland.conf`
 
 ```ini
 layerrule = blur, qs-dock
 layerrule = ignorealpha 0.15, qs-dock
 layerrule = noanim, qs-dock
-```
 
-> **Примечание:** проект не изменяет вашу конфигурацию Hyprland или `nixos-config` автоматически. Вы можете применить правило временно для текущей сессии без пересборки NixOS или добавить его в свой конфиг, когда будете готовы.
+layerrule = blur, qs-dock-menu
+layerrule = ignorealpha 0.15, qs-dock-menu
+layerrule = noanim, qs-dock-menu
+```
 
 ---
 
-## Установка через Nix Flakes + Home Manager
+## Installation with Nix Flakes & Home Manager
 
-1. Добавьте input в ваш `flake.nix`:
+1. Add the flake input to your `flake.nix`:
 
 ```nix
 inputs = {
@@ -133,7 +135,7 @@ inputs = {
 };
 ```
 
-3. Подключите модуль Home Manager:
+2. Import and enable the Home Manager module:
 
 ```nix
 imports = [
@@ -142,95 +144,94 @@ imports = [
 
 programs.qs-dock = {
   enable = true;
-  autostart = true; # запускается автоматически вместе с hyprland-session.target
+  autostart = true; # automatically starts with hyprland-session.target
 };
 ```
 
-4. Примените конфигурацию (`nixos-rebuild switch` или `home-manager switch`).
+3. Rebuild your system (`nixos-rebuild switch` or `home-manager switch`).
 
 ---
 
-## Управление и CLI / IPC
+## CLI & IPC Control
 
-Во время работы Dock доступны команды управления:
+While QS Dock is running, you can control it from the terminal or Hyprland keybinds:
 
 ```bash
-# Открыть / закрыть окно настроек
+# Toggle the graphical Settings window
 qs-dock --settings
-# или напрямую через qs:
-qs --path /путь/к/qs-dock ipc call dock toggleSettings
+# or directly via qs:
+qs --path /path/to/qs-dock ipc call dock toggleSettings
 
-# Скрыть / показать Dock
+# Show / hide / toggle the dock
 qs-dock --toggle
 qs-dock --show
 qs-dock --hide
 
-# Принудительно перечитать палитру Pywal
+# Force-reload the Pywal palette
 qs-dock --reload-theme
 
-# Проверить статус в JSON
+# Print live dock status as JSON
 qs-dock --status
 ```
 
-Также окно настроек всегда можно открыть **правым кликом по любой иконке или фону Dock → «Настройки Dock…»**.
+You can also open Settings anytime by **right-clicking any icon or the dock background → Settings**.
 
-### Горячие действия мышью на Dock
+### Mouse Actions
 
-- **ЛКМ по иконке**: запустить приложение, переключиться на открытое окно или циклически переключаться между несколькими окнами одного приложения.
-- **СКМ (колёсико) по иконке**: всегда открыть новое окно приложения.
-- **ПКМ по иконке**: открыть контекстное меню (список окон, новое окно, закрепить/открепить, закрыть, настройки).
-- **Перетаскивание (ЛКМ + тянуть влево/вправо)**: изменить порядок закреплённых иконок.
-
----
-
-## Интеграция с Pywal
-
-Dock автоматически отслеживает файл `$XDG_CACHE_HOME/wal/colors.json` (по умолчанию `~/.cache/wal/colors.json`).
-При смене обоев командой `wal -i ...` (или через ваш `wallpick`) цвета панели, рамки, индикаторов, контекстного меню и окна настроек плавно обновятся без перезапуска Quickshell.
-
-При желании в **Настройки → Внешний вид → Цветовая палитра** можно переключиться на **Собственную палитру** и выбрать один из готовых пресетов или задать любые HEX-цвета вручную.
+- **Left Click**: Launch the app, focus its running window, or cycle through multiple windows of the same app.
+- **Middle Click**: Always open a new window of the app.
+- **Right Click**: Open the context menu (open windows list, new window, pin/unpin, close, settings).
+- **Drag (Left Click + drag left/right)**: Reorder pinned icons.
 
 ---
 
-## Хранение настроек (XDG)
+## Pywal Integration
 
-Все настройки хранятся в:
+QS Dock watches `$XDG_CACHE_HOME/wal/colors.json` (default: `~/.cache/wal/colors.json`).
+Whenever you switch wallpapers with `wal -i ...` (or any Pywal-compatible wallpaper tool), the dock surface, borders, indicators, context menus, and Settings window smoothly transition to the new palette without restarting Quickshell.
+
+You can also switch to a **Custom Palette** under **Settings → Appearance → Color Palette** and pick from 6 built-in presets or enter custom hex colors.
+
+---
+
+## Configuration (XDG)
+
+All settings are saved to:
 
 ```text
 ~/.config/qs-dock/config.json
 ```
 
-(или `$XDG_CONFIG_HOME/qs-dock/config.json`). Изменения из графического интерфейса применяются мгновенно и сохраняются атомарно.
+(or `$XDG_CONFIG_HOME/qs-dock/config.json`). Changes made in the Settings UI apply immediately and are saved atomically.
 
 ---
 
-## Удаление
+## Uninstall
 
-1. Если вы включали автозапуск через настройки Dock:
+1. If you enabled autostart manually via the Settings window:
    ```bash
    systemctl --user disable --now qs-dock.service
    rm -f ~/.config/systemd/user/qs-dock.service
    systemctl --user daemon-reload
    ```
-2. Если вы подключали Home Manager модуль, уберите `programs.qs-dock` и input `qs-dock` из конфигурации и пересоберите систему.
-3. Удалите файл настроек (при необходимости):
+2. If you installed via Home Manager, remove `programs.qs-dock` and the `qs-dock` flake input, then rebuild.
+3. Optionally remove the saved config:
    ```bash
    rm -rf ~/.config/qs-dock
    ```
-4. Удалите каталог проекта.
 
 ---
 
-## Производительность
+## Performance
 
-Замеры на NixOS + Hyprland 0.57.2 + Quickshell 0.3.2 (AMD RX 9060 XT, монитор 240 Гц):
+Measured on NixOS + Hyprland 0.57.2 + Quickshell 0.3.2 (AMD RX 9060 XT, 240 Hz display):
 
-- **В простое**: `0.00%` CPU, ~`56 МБ` приватной памяти (cgroup systemd) / ~`180 МБ` RSS с общими библиотеками Qt 6 и Mesa.
-- **Во время непрерывной анимации увеличения иконок**: ~`6.9%` одного ядра CPU.
-- **Окно настроек**: загружается лениво (`LazyLoader`) только при открытии и выгружается при закрытии.
+- **Idle**: `0.00%` CPU, ~`56 MB` private memory (systemd cgroup) / ~`180 MB` RSS including shared Qt 6 & Mesa libraries.
+- **Continuous magnification wave at 240 FPS**: ~`6.9%` of a single CPU core.
+- **Settings window**: loaded lazily via `LazyLoader` only when opened and unloaded on close.
 
 ---
 
-## Лицензия
+## License
 
-Распространяется под лицензией [MIT](LICENSE).
+Licensed under the [MIT](LICENSE) license.
