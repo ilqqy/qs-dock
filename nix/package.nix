@@ -114,6 +114,10 @@ EOF
 
       export FONTCONFIG_FILE="''${FONTCONFIG_FILE:-${fontsConf}}"
 
+      # Use QElapsedTimer-based scene graph animation driver so animations run at each
+      # output's native refresh rate (e.g. 144/240/280 Hz) even in mixed-refresh multi-monitor setups
+      export QSG_USE_SIMPLE_ANIMATION_DRIVER="''${QSG_USE_SIMPLE_ANIMATION_DRIVER:-1}"
+
       exec quickshell --path "$QML_PATH" --no-duplicate "$@"
     '';
 

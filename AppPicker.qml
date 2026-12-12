@@ -187,7 +187,7 @@ Item {
             border.width: 1
             border.color: searchInput.activeFocus ? ThemeService.accent : ThemeService.settingsCardBorder
 
-            Behavior on border.color { ColorAnimation { duration: 130 } }
+            Behavior on border.color { ColorAnimation { duration: ConfigService.duration(140); easing.type: Easing.OutCubic } }
 
             RowLayout {
                 anchors.fill: parent
@@ -300,7 +300,7 @@ Item {
                             ? ThemeService.accent
                             : (catMouse.containsMouse ? ThemeService.controlHover : ThemeService.controlBg)
 
-                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Behavior on color { ColorAnimation { duration: ConfigService.duration(130); easing.type: Easing.OutCubic } }
 
                         Text {
                             id: catLbl
@@ -365,7 +365,7 @@ Item {
                         ? ThemeService.controlBg
                         : "transparent"
 
-                    Behavior on color { ColorAnimation { duration: 90 } }
+                    Behavior on color { ColorAnimation { duration: ConfigService.duration(100); easing.type: Easing.OutCubic } }
 
                     RowLayout {
                         anchors.fill: parent
@@ -470,7 +470,7 @@ Item {
                                 ? (pinBtnMouse.containsMouse ? ThemeService.dangerSoft : ThemeService.accentSoft)
                                 : (pinBtnMouse.containsMouse ? ThemeService.accent : ThemeService.controlBg)
 
-                            Behavior on color { ColorAnimation { duration: 110 } }
+                            Behavior on color { ColorAnimation { duration: ConfigService.duration(120); easing.type: Easing.OutCubic } }
 
                             Text {
                                 id: pinBtnTxt

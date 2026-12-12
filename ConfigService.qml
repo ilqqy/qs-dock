@@ -48,6 +48,8 @@ Singleton {
     property real magnificationScale: 1.52
     property real magnificationRadius: 2.3
     property real animationSpeed: 1.0
+    // Animation easing preset: "smooth" | "snappy" | "bouncy" | "gentle"
+    property string animationEasing: "smooth"
 
     // Individual visual effect toggles
     property bool enableMagnification: true
@@ -110,6 +112,42 @@ Singleton {
         return Math.max(16, Math.round(baseMs / speed));
     }
 
+    // Shared easing curves & spring parameters driven by animationEasing
+    readonly property var easeShowCurve: {
+        if (root.animationEasing === "snappy") return [0.20, 1.0, 0.25, 1.0, 1.0, 1.0];
+        if (root.animationEasing === "bouncy") return [0.22, 1.12, 0.36, 1.0, 1.0, 1.0];
+        if (root.animationEasing === "gentle") return [0.12, 0.96, 0.24, 1.0, 1.0, 1.0];
+        return [0.16, 1.0, 0.30, 1.0, 1.0, 1.0];
+    }
+
+    readonly property var easeHideCurve: {
+        if (root.animationEasing === "snappy") return [0.40, 0.0, 0.25, 1.0, 1.0, 1.0];
+        if (root.animationEasing === "bouncy") return [0.45, 0.0, 0.25, 1.0, 1.0, 1.0];
+        if (root.animationEasing === "gentle") return [0.38, 0.0, 0.22, 1.0, 1.0, 1.0];
+        return [0.40, 0.0, 0.20, 1.0, 1.0, 1.0];
+    }
+
+    readonly property var easePopupOpenCurve: {
+        if (root.animationEasing === "snappy") return [0.20, 1.04, 0.30, 1.0, 1.0, 1.0];
+        if (root.animationEasing === "bouncy") return [0.20, 1.18, 0.34, 1.0, 1.0, 1.0];
+        if (root.animationEasing === "gentle") return [0.16, 1.0, 0.28, 1.0, 1.0, 1.0];
+        return [0.22, 1.06, 0.36, 1.0, 1.0, 1.0];
+    }
+
+    readonly property real springOmega: {
+        const speed = clamp(root.animationSpeed, 0.25, 3.0);
+        let base = 24.0;
+        if (root.animationEasing === "snappy") base = 34.0;
+        else if (root.animationEasing === "bouncy") base = 26.0;
+        else if (root.animationEasing === "gentle") base = 16.5;
+        return base * speed;
+    }
+
+    readonly property real springZeta: {
+        if (root.animationEasing === "bouncy") return 0.72;
+        return 1.0;
+    }
+
     function serialize() {
         return JSON.stringify({
             version: 1,
@@ -131,6 +169,7 @@ Singleton {
                 magnificationScale: Number(root.magnificationScale.toFixed(3)),
                 magnificationRadius: Number(root.magnificationRadius.toFixed(2)),
                 animationSpeed: Number(root.animationSpeed.toFixed(2)),
+                animationEasing: root.animationEasing,
                 enableMagnification: root.enableMagnification,
                 enableLaunchBounce: root.enableLaunchBounce,
                 enableTooltips: root.enableTooltips,
@@ -215,6 +254,7 @@ Singleton {
             if (typeof app.magnificationScale === "number") root.magnificationScale = clamp(app.magnificationScale, 1.0, 2.2);
             if (typeof app.magnificationRadius === "number") root.magnificationRadius = clamp(app.magnificationRadius, 1.0, 5.0);
             if (typeof app.animationSpeed === "number") root.animationSpeed = clamp(app.animationSpeed, 0.3, 2.5);
+            if (["smooth", "snappy", "bouncy", "gentle"].indexOf(app.animationEasing) >= 0) root.animationEasing = app.animationEasing;
             if (typeof app.enableMagnification === "boolean") root.enableMagnification = app.enableMagnification;
             if (typeof app.enableLaunchBounce === "boolean") root.enableLaunchBounce = app.enableLaunchBounce;
             if (typeof app.enableTooltips === "boolean") root.enableTooltips = app.enableTooltips;
@@ -383,6 +423,7 @@ Singleton {
         root.magnificationScale = 1.52;
         root.magnificationRadius = 2.3;
         root.animationSpeed = 1.0;
+        root.animationEasing = "smooth";
         root.enableMagnification = true;
         root.enableLaunchBounce = true;
         root.enableTooltips = true;
@@ -438,6 +479,7 @@ Singleton {
     onMagnificationScaleChanged: scheduleSave()
     onMagnificationRadiusChanged: scheduleSave()
     onAnimationSpeedChanged: scheduleSave()
+    onAnimationEasingChanged: scheduleSave()
     onEnableMagnificationChanged: scheduleSave()
     onEnableLaunchBounceChanged: scheduleSave()
     onEnableTooltipsChanged: scheduleSave()
@@ -511,6 +553,7 @@ Singleton {
                 "",
                 "[Service]",
                 "Type=simple",
+                "Environment=QSG_USE_SIMPLE_ANIMATION_DRIVER=1",
                 "$ENV_LINE",
                 "ExecStart=$EXEC_CMD",
                 "Restart=on-failure",

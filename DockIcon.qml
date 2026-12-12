@@ -17,8 +17,14 @@ Item {
     property bool isActive: false
     property bool isUrgent: false
 
-    // Direct frame-locked properties updated imperatively by Dock.qml (0 allocations!)
+    // Direct frame-locked spring physics properties updated imperatively by Dock.qml (0 allocations!)
     property real iconScale: 1.0
+    property real iconScaleVel: 0.0
+    property real slotFactor: 1.0
+    property real slotVel: 0.0
+    property real layoutShiftX: 0.0
+    property real layoutShiftVel: 0.0
+    property bool isDragMode: false
     property bool isBeingDragged: false
     property real reorderOffset: 0
 
@@ -37,34 +43,55 @@ Item {
     property real dragOffset: 0
     readonly property real renderedSize: root.baseSize * root.iconScale
 
-    // Smooth entry/exit progress when apps are added or removed
+    // Smooth entry progress when apps are added
     property real revealProgress: 0.0
     Component.onCompleted: revealProgress = 1.0
 
     Behavior on revealProgress {
         NumberAnimation {
-            duration: ConfigService.duration(220)
+            duration: ConfigService.duration(240)
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
+            easing.bezierCurve: ConfigService.easeShowCurve
         }
     }
 
-    // Apple spring sibling slide during Drag & Drop
+    // Apple spring sibling slide during Drag & Drop (disabled on drop so FLIP handles settle)
     Behavior on reorderOffset {
+        enabled: root.isDragMode
         NumberAnimation {
-            duration: ConfigService.duration(200)
+            duration: ConfigService.duration(220)
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
+            easing.bezierCurve: ConfigService.easeShowCurve
+        }
+    }
+
+    // Smooth lift & subtle scale when dragging a pinned icon
+    property real dragLift: root.dragActive ? 7.0 : 0.0
+    Behavior on dragLift {
+        NumberAnimation {
+            duration: ConfigService.duration(170)
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: ConfigService.easeShowCurve
+        }
+    }
+
+    property real dragScale: root.dragActive ? 1.07 : 1.0
+    Behavior on dragScale {
+        NumberAnimation {
+            duration: ConfigService.duration(170)
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: ConfigService.easeShowCurve
         }
     }
 
     // Exact macOS click press feedback (subtle darken + gentle micro-compress)
     property bool isPressed: false
-    property real pressScale: isPressed ? 0.93 : 1.0
+    property real pressScale: isPressed ? 0.92 : 1.0
     Behavior on pressScale {
         NumberAnimation {
-            duration: ConfigService.duration(80)
-            easing.type: Easing.OutQuad
+            duration: ConfigService.duration(110)
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: ConfigService.easeShowCurve
         }
     }
 
@@ -81,47 +108,47 @@ Item {
 
         // Hop 1: anticipate squash -> launch high
         ParallelAnimation {
-            NumberAnimation { target: root; property: "bounceScaleX"; to: 1.07; duration: ConfigService.duration(55); easing.type: Easing.OutQuad }
-            NumberAnimation { target: root; property: "bounceScaleY"; to: 0.91; duration: ConfigService.duration(55); easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "bounceScaleX"; to: 1.07; duration: ConfigService.duration(60); easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "bounceScaleY"; to: 0.91; duration: ConfigService.duration(60); easing.type: Easing.OutCubic }
         }
         ParallelAnimation {
-            NumberAnimation { target: root; property: "bounceScaleX"; to: 0.97; duration: ConfigService.duration(90); easing.type: Easing.OutQuad }
-            NumberAnimation { target: root; property: "bounceScaleY"; to: 1.04; duration: ConfigService.duration(90); easing.type: Easing.OutQuad }
-            NumberAnimation { target: root; property: "bounceOffsetY"; to: -Math.round(root.baseSize * 0.52); duration: ConfigService.duration(210); easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "bounceScaleX"; to: 0.96; duration: ConfigService.duration(95); easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "bounceScaleY"; to: 1.05; duration: ConfigService.duration(95); easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "bounceOffsetY"; to: -Math.round(root.baseSize * 0.52); duration: ConfigService.duration(215); easing.type: Easing.OutQuad }
         }
         ParallelAnimation {
-            NumberAnimation { target: root; property: "bounceScaleX"; to: 1.0; duration: ConfigService.duration(120) }
-            NumberAnimation { target: root; property: "bounceScaleY"; to: 1.0; duration: ConfigService.duration(120) }
-            NumberAnimation { target: root; property: "bounceOffsetY"; to: 0; duration: ConfigService.duration(200); easing.type: Easing.InQuad }
+            NumberAnimation { target: root; property: "bounceScaleX"; to: 1.0; duration: ConfigService.duration(130); easing.type: Easing.InOutQuad }
+            NumberAnimation { target: root; property: "bounceScaleY"; to: 1.0; duration: ConfigService.duration(130); easing.type: Easing.InOutQuad }
+            NumberAnimation { target: root; property: "bounceOffsetY"; to: 0; duration: ConfigService.duration(205); easing.type: Easing.InQuad }
         }
 
         // Landing 1 squash -> Hop 2
         ParallelAnimation {
-            NumberAnimation { target: root; property: "bounceScaleX"; to: 1.05; duration: ConfigService.duration(48); easing.type: Easing.OutQuad }
-            NumberAnimation { target: root; property: "bounceScaleY"; to: 0.94; duration: ConfigService.duration(48); easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "bounceScaleX"; to: 1.05; duration: ConfigService.duration(52); easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "bounceScaleY"; to: 0.94; duration: ConfigService.duration(52); easing.type: Easing.OutCubic }
         }
         ParallelAnimation {
-            NumberAnimation { target: root; property: "bounceScaleX"; to: 0.99; duration: ConfigService.duration(80) }
-            NumberAnimation { target: root; property: "bounceScaleY"; to: 1.02; duration: ConfigService.duration(80) }
-            NumberAnimation { target: root; property: "bounceOffsetY"; to: -Math.round(root.baseSize * 0.30); duration: ConfigService.duration(165); easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "bounceScaleX"; to: 0.985; duration: ConfigService.duration(85); easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "bounceScaleY"; to: 1.025; duration: ConfigService.duration(85); easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "bounceOffsetY"; to: -Math.round(root.baseSize * 0.30); duration: ConfigService.duration(170); easing.type: Easing.OutQuad }
         }
         ParallelAnimation {
-            NumberAnimation { target: root; property: "bounceScaleX"; to: 1.0; duration: ConfigService.duration(100) }
-            NumberAnimation { target: root; property: "bounceScaleY"; to: 1.0; duration: ConfigService.duration(100) }
-            NumberAnimation { target: root; property: "bounceOffsetY"; to: 0; duration: ConfigService.duration(160); easing.type: Easing.InQuad }
+            NumberAnimation { target: root; property: "bounceScaleX"; to: 1.0; duration: ConfigService.duration(110); easing.type: Easing.InOutQuad }
+            NumberAnimation { target: root; property: "bounceScaleY"; to: 1.0; duration: ConfigService.duration(110); easing.type: Easing.InOutQuad }
+            NumberAnimation { target: root; property: "bounceOffsetY"; to: 0; duration: ConfigService.duration(165); easing.type: Easing.InQuad }
         }
 
         // Landing 2 soft settle -> Hop 3
         ParallelAnimation {
-            NumberAnimation { target: root; property: "bounceScaleX"; to: 1.03; duration: ConfigService.duration(40); easing.type: Easing.OutQuad }
-            NumberAnimation { target: root; property: "bounceScaleY"; to: 0.97; duration: ConfigService.duration(40); easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "bounceScaleX"; to: 1.03; duration: ConfigService.duration(44); easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "bounceScaleY"; to: 0.97; duration: ConfigService.duration(44); easing.type: Easing.OutCubic }
         }
         ParallelAnimation {
-            NumberAnimation { target: root; property: "bounceScaleX"; to: 1.0; duration: ConfigService.duration(70) }
-            NumberAnimation { target: root; property: "bounceScaleY"; to: 1.0; duration: ConfigService.duration(70) }
-            NumberAnimation { target: root; property: "bounceOffsetY"; to: -Math.round(root.baseSize * 0.12); duration: ConfigService.duration(115); easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "bounceScaleX"; to: 1.0; duration: ConfigService.duration(80); easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "bounceScaleY"; to: 1.0; duration: ConfigService.duration(80); easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "bounceOffsetY"; to: -Math.round(root.baseSize * 0.12); duration: ConfigService.duration(120); easing.type: Easing.OutQuad }
         }
-        NumberAnimation { target: root; property: "bounceOffsetY"; to: 0; duration: ConfigService.duration(110); easing.type: Easing.InQuad }
+        NumberAnimation { target: root; property: "bounceOffsetY"; to: 0; duration: ConfigService.duration(115); easing.type: Easing.InQuad }
     }
 
     Connections {
@@ -144,7 +171,7 @@ Item {
         : (root.iconScale > 1.01 ? Math.round(root.iconScale * 100) : 1)
 
     transform: Translate {
-        x: root.dragOffset + root.reorderOffset
+        x: root.dragOffset + root.reorderOffset + root.layoutShiftX
     }
 
     // -------------------------------------------------------------------------
@@ -172,18 +199,23 @@ Item {
         height: root.baseSize
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 13 - root.bounceOffsetY + (root.dragActive ? 5 : 0)
+        anchors.bottomMargin: 13
 
         transformOrigin: Item.Bottom
-        scale: root.iconScale * root.pressScale * root.revealProgress
+        scale: root.iconScale * root.pressScale * root.dragScale * root.revealProgress
 
-        // Squash & stretch transform for authentic Apple bounce
-        transform: Scale {
-            origin.x: iconHolder.width / 2
-            origin.y: iconHolder.height
-            xScale: root.bounceScaleX
-            yScale: root.bounceScaleY
-        }
+        // Pure GPU transforms for bounce & drag lift (zero anchor reflow per frame!)
+        transform: [
+            Scale {
+                origin.x: iconHolder.width / 2
+                origin.y: iconHolder.height
+                xScale: root.bounceScaleX
+                yScale: root.bounceScaleY
+            },
+            Translate {
+                y: root.bounceOffsetY - root.dragLift
+            }
+        ]
 
         readonly property string resolvedIcon: AppService.iconSourceFor(root.iconName)
         readonly property bool iconMissing: resolvedIcon === "" || iconImage.status === Image.Error
@@ -203,7 +235,7 @@ Item {
             opacity: status === Image.Ready ? (root.isPressed ? 0.72 : 1.0) : 0.0
 
             Behavior on opacity {
-                NumberAnimation { duration: 90; easing.type: Easing.OutQuad }
+                NumberAnimation { duration: ConfigService.duration(110); easing.type: Easing.OutCubic }
             }
         }
 
@@ -217,6 +249,10 @@ Item {
             border.width: 1
             border.color: ThemeService.dockBorder
             opacity: root.isPressed ? 0.72 : 1.0
+
+            Behavior on opacity {
+                NumberAnimation { duration: ConfigService.duration(110); easing.type: Easing.OutCubic }
+            }
 
             Text {
                 anchors.centerIn: parent
@@ -235,15 +271,26 @@ Item {
     // -------------------------------------------------------------------------
     Row {
         id: indicatorRow
-        visible: !root.isSeparator && ConfigService.enableRunningIndicators && root.isRunning
+        visible: !root.isSeparator && ConfigService.enableRunningIndicators && opacity > 0.01
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 4
         spacing: 3
 
         opacity: root.isRunning ? 1.0 : 0.0
+        scale: root.isRunning ? 1.0 : 0.45
         Behavior on opacity {
-            NumberAnimation { duration: ConfigService.duration(180); easing.type: Easing.OutCubic }
+            NumberAnimation {
+                duration: ConfigService.duration(200)
+                easing.type: Easing.OutCubic
+            }
+        }
+        Behavior on scale {
+            NumberAnimation {
+                duration: ConfigService.duration(220)
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: ConfigService.easePopupOpenCurve
+            }
         }
 
         Repeater {
@@ -260,10 +307,14 @@ Item {
                     : (root.isActive ? ThemeService.indicatorActive : ThemeService.indicatorRunning)
 
                 Behavior on width {
-                    NumberAnimation { duration: ConfigService.duration(180); easing.type: Easing.OutCubic }
+                    NumberAnimation {
+                        duration: ConfigService.duration(210)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: ConfigService.easeShowCurve
+                    }
                 }
                 Behavior on color {
-                    ColorAnimation { duration: ConfigService.duration(200) }
+                    ColorAnimation { duration: ConfigService.duration(200); easing.type: Easing.OutCubic }
                 }
             }
         }
@@ -334,13 +385,14 @@ Item {
             const wasDragging = root.dragActive;
             root.isPressed = false;
             root.dragActive = false;
-            root.dragOffset = 0;
             root.pressStateChanged(false);
 
             if (wasDragging) {
+                // Keep dragOffset intact until Dock.finishDrag() snapshots visual position for FLIP
                 root.dragFinished();
                 return;
             }
+            root.dragOffset = 0;
 
             const pt = mapToItem(null, mouse.x, mouse.y);
             if (Math.abs(pt.x - pressSceneX) < 42 && Math.abs(pt.y - pressSceneY) < 64) {
@@ -352,10 +404,11 @@ Item {
             const wasDragging = root.dragActive;
             root.isPressed = false;
             root.dragActive = false;
-            root.dragOffset = 0;
             root.pressStateChanged(false);
             if (wasDragging)
                 root.dragFinished();
+            else
+                root.dragOffset = 0;
         }
     }
 }

@@ -19,7 +19,8 @@ PanelWindow {
     readonly property bool isTrash: itemData !== null && itemData.type === "trash"
     readonly property bool isRegularApp: itemData !== null && !isDownloads && !isTrash
     readonly property var openWindows: (itemData && itemData.windows) ? itemData.windows : []
-    readonly property bool isOpen: visible
+    readonly property int animPad: 10
+    property bool isOpen: false
 
     signal openSettingsRequested()
     signal addAppRequested()
@@ -34,9 +35,23 @@ PanelWindow {
             const pt = dockWindow.contentItem.mapFromItem(targetItem, targetItem.width / 2, 0);
             centerInDock = pt.x;
         }
-        const rawLeft = Math.round(dockScreenX + centerInDock - popup.implicitWidth / 2);
-        popup.menuLeftMargin = Math.max(12, Math.min(scrW - popup.implicitWidth - 12, rawLeft));
-        popup.menuBottomMargin = ConfigService.iconSize + 24 + ConfigService.bottomMargin + 14;
+        const cardW = 252;
+        const rawLeft = Math.round(dockScreenX + centerInDock - cardW / 2) - popup.animPad;
+        popup.menuLeftMargin = Math.max(12 - popup.animPad, Math.min(scrW - cardW - 12 - popup.animPad, rawLeft));
+        popup.menuBottomMargin = Math.max(0, ConfigService.iconSize + 24 + ConfigService.bottomMargin + 14 - popup.animPad);
+    }
+
+    function _playOpenAnimation() {
+        closeAnim.stop();
+        const wasVisible = visible;
+        isOpen = true;
+        visible = true;
+        if (!wasVisible) {
+            card.scale = 0.90;
+            card.opacity = 0.0;
+            card.slideOffsetY = 10;
+        }
+        openAnim.restart();
     }
 
     function openForItem(key, targetItem) {
@@ -44,7 +59,7 @@ PanelWindow {
         itemKey = key;
         anchorTarget = targetItem;
         computePosition(targetItem);
-        visible = true;
+        _playOpenAnimation();
     }
 
     function openForDock(targetItem) {
@@ -52,11 +67,16 @@ PanelWindow {
         itemKey = "";
         anchorTarget = targetItem;
         computePosition(targetItem);
-        visible = true;
+        _playOpenAnimation();
     }
 
     function close() {
-        visible = false;
+        if (!isOpen && !visible)
+            return;
+        isOpen = false;
+        openAnim.stop();
+        if (visible)
+            closeAnim.restart();
     }
 
     screen: dockWindow ? dockWindow.targetScreen : null
@@ -65,7 +85,7 @@ PanelWindow {
 
     WlrLayershell.namespace: "qs-dock-menu"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: popup.visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: popup.isOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     exclusionMode: ExclusionMode.Ignore
     exclusiveZone: 0
 
@@ -79,13 +99,13 @@ PanelWindow {
         bottom: popup.menuBottomMargin
     }
 
-    implicitWidth: 252
-    implicitHeight: Math.max(60, menuColumn.implicitHeight)
+    implicitWidth: 252 + animPad * 2
+    implicitHeight: Math.max(60, menuColumn.implicitHeight) + animPad * 2
 
     // Native HyprlandFocusGrab on PanelWindow (100% reliable, never steals clicks inside menu!)
     HyprlandFocusGrab {
         windows: [popup]
-        active: popup.visible
+        active: popup.isOpen
         onCleared: popup.close()
     }
 
@@ -114,10 +134,11 @@ PanelWindow {
         ? Qt.color("#ff3b30")
         : Qt.color("#ff453a")
 
-    // iOS UIContextMenu container with spring pop-in
+    // iOS UIContextMenu container with smooth pop-in & pop-out animations
     Rectangle {
         id: card
         anchors.fill: parent
+        anchors.margins: popup.animPad
         radius: 16
         color: popup.iosSurface
         border.width: 1
@@ -139,27 +160,72 @@ PanelWindow {
             z: 5
         }
 
-        // Authentic iOS spring pop animation
-        scale: popup.visible ? 1.0 : 0.88
-        opacity: popup.visible ? 1.0 : 0.0
+        property real slideOffsetY: 10
+        scale: 0.90
+        opacity: 0.0
         transformOrigin: Item.Bottom
+        transform: Translate { y: card.slideOffsetY }
 
-        Behavior on scale {
+        ParallelAnimation {
+            id: openAnim
             NumberAnimation {
-                duration: ConfigService.duration(210)
+                target: card
+                property: "scale"
+                to: 1.0
+                duration: ConfigService.duration(220)
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: [0.22, 1.12, 0.36, 1.0, 1.0, 1.0]
+                easing.bezierCurve: ConfigService.easePopupOpenCurve
             }
-        }
-        Behavior on opacity {
             NumberAnimation {
-                duration: ConfigService.duration(130)
+                target: card
+                property: "slideOffsetY"
+                to: 0
+                duration: ConfigService.duration(220)
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: ConfigService.easeShowCurve
+            }
+            NumberAnimation {
+                target: card
+                property: "opacity"
+                to: 1.0
+                duration: ConfigService.duration(140)
                 easing.type: Easing.OutCubic
             }
         }
 
+        ParallelAnimation {
+            id: closeAnim
+            NumberAnimation {
+                target: card
+                property: "scale"
+                to: 0.92
+                duration: ConfigService.duration(145)
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: ConfigService.easeHideCurve
+            }
+            NumberAnimation {
+                target: card
+                property: "slideOffsetY"
+                to: 8
+                duration: ConfigService.duration(145)
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: ConfigService.easeHideCurve
+            }
+            NumberAnimation {
+                target: card
+                property: "opacity"
+                to: 0.0
+                duration: ConfigService.duration(125)
+                easing.type: Easing.OutCubic
+            }
+            onFinished: {
+                if (!popup.isOpen)
+                    popup.visible = false;
+            }
+        }
+
         Item {
-            focus: popup.visible
+            focus: popup.isOpen
             Keys.onEscapePressed: popup.close()
         }
 
@@ -259,7 +325,7 @@ PanelWindow {
                         implicitHeight: 38
                         color: winMouse.containsMouse ? popup.iosRowHover : "transparent"
 
-                        Behavior on color { ColorAnimation { duration: 80 } }
+                        Behavior on color { ColorAnimation { duration: ConfigService.duration(100); easing.type: Easing.OutCubic } }
 
                         RowLayout {
                             anchors.fill: parent
@@ -537,7 +603,7 @@ PanelWindow {
         implicitHeight: 42
         color: rowMouse.containsMouse ? popup.iosRowHover : "transparent"
 
-        Behavior on color { ColorAnimation { duration: 80 } }
+        Behavior on color { ColorAnimation { duration: ConfigService.duration(100); easing.type: Easing.OutCubic } }
 
         RowLayout {
             anchors.fill: parent
