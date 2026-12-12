@@ -17,19 +17,29 @@ PanelWindow {
     WlrLayershell.namespace: "qs-dock"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    // Fullscreen & layer priority
+    // Fullscreen, solo gamescope/Proton & layer priority
     readonly property bool fullscreenActive: targetScreen
         ? AppService.hasFullscreenOnMonitor(targetScreen.name)
         : false
 
+    readonly property bool soloGameActive: targetScreen
+        ? AppService.hasSoloGamescopeOrProtonOnMonitor(targetScreen.name)
+        : false
+
+    // Disable mouse-edge dock access whenever an app is fullscreen (unless user
+    // explicitly chose fullscreenBehavior === "overlay") or a single gamescope /
+    // Proton instance is the only visible window on screen.
+    readonly property bool suppressEdgeAccess: (fullscreenActive && ConfigService.fullscreenBehavior !== "overlay")
+        || soloGameActive
+
     WlrLayershell.layer: {
-        if (ConfigService.fullscreenBehavior === "overlay")
+        if (ConfigService.fullscreenBehavior === "overlay" && !soloGameActive)
             return WlrLayer.Overlay;
         if (ConfigService.fullscreenBehavior === "below")
             return WlrLayer.Top;
         // "hide" mode: stay on Overlay normally (never toggle on auto-hide so
-        // Hyprland never replays layersIn slide), drop to Top only in fullscreen
-        return fullscreenActive ? WlrLayer.Top : WlrLayer.Overlay;
+        // Hyprland never replays layersIn slide), drop to Top when suppressed
+        return suppressEdgeAccess ? WlrLayer.Top : WlrLayer.Overlay;
     }
 
     // Optional screen space reservation (never active during autoHide/hideWhenOccupied/smartHide)
@@ -65,12 +75,34 @@ PanelWindow {
     }
 
     property int modelVersion: 0
+    property bool initialLayoutDone: false
+    property var _pendingFlipMap: null
+    property real _pendingOldTotalWidth: -1
+
+    function captureVisualSnapshot() {
+        const snap = {};
+        const stageX = (interactionBand.width - dockWindow.currentTotalWidth) * 0.5;
+        for (let i = 0; i < dockModel.count; i++) {
+            const row = dockModel.get(i);
+            const del = iconRepeater.itemAt(i);
+            if (row && del) {
+                snap[row.key] = stageX + del.x + del.dragOffset + del.reorderOffset + del.layoutShiftX;
+            }
+        }
+        return snap;
+    }
 
     function syncDockModel() {
         const src = AppService.dockItems || [];
         const srcKeys = {};
         for (let i = 0; i < src.length; i++) {
             srcKeys[src[i].key] = true;
+        }
+
+        // Capture current visual positions for smooth FLIP transition on add/remove/reorder
+        if (dockWindow.initialLayoutDone && dockModel.count > 0 && dockWindow._pendingFlipMap === null) {
+            dockWindow._pendingFlipMap = captureVisualSnapshot();
+            dockWindow._pendingOldTotalWidth = dockWindow.currentTotalWidth;
         }
 
         // 1. Remove items no longer present
@@ -126,7 +158,47 @@ PanelWindow {
         }
 
         dockWindow.modelVersion += 1;
-        Qt.callLater(dockWindow.updateWaveFrame);
+        Qt.callLater(dockWindow.applyLayoutTransition);
+    }
+
+    function applyLayoutTransition() {
+        const snap = dockWindow._pendingFlipMap;
+        const oldTotal = dockWindow._pendingOldTotalWidth;
+        dockWindow._pendingFlipMap = null;
+        dockWindow._pendingOldTotalWidth = -1;
+
+        // Recompute layout geometry without advancing time
+        stepWaveFrame(0);
+
+        if (snap && dockWindow.initialLayoutDone) {
+            const newStageX = (interactionBand.width - dockWindow.currentTotalWidth) * 0.5;
+            for (let i = 0; i < dockModel.count; i++) {
+                const row = dockModel.get(i);
+                const del = iconRepeater.itemAt(i);
+                if (!row || !del) continue;
+                const oldVisX = snap[row.key];
+                if (oldVisX !== undefined) {
+                    const newVisX = newStageX + del.x + del.dragOffset + del.reorderOffset;
+                    const delta = oldVisX - newVisX;
+                    if (Math.abs(delta) > 0.25 && Math.abs(delta) < 600) {
+                        del.layoutShiftX = delta;
+                    } else {
+                        del.layoutShiftX = 0;
+                        del.layoutShiftVel = 0;
+                    }
+                }
+            }
+            if (oldTotal > 0) {
+                const widthDrop = oldTotal - dockWindow.currentTotalWidth;
+                if (widthDrop > 0.5) {
+                    dockWindow.pillWidthExtra += widthDrop;
+                }
+            }
+            wakePhysics();
+        } else {
+            dockWindow.initialLayoutDone = true;
+            wakePhysics();
+        }
     }
 
     Connections {
@@ -170,6 +242,8 @@ PanelWindow {
         : false
 
     readonly property bool shouldAutoHideNow: {
+        if (suppressEdgeAccess)
+            return true;
         if (fullscreenActive && ConfigService.fullscreenBehavior === "hide")
             return true;
         if (ConfigService.autoHide)
@@ -181,24 +255,16 @@ PanelWindow {
         return false;
     }
 
-    readonly property bool keepVisible: windowPointer.hovered
-        || dockHovered || edgeHovered || revealRequested || contextMenu.isOpen || downloadsPopup.isOpen || isDragging
+    readonly property bool keepVisible: !suppressEdgeAccess && (windowPointer.hovered
+        || dockHovered || edgeHovered || revealRequested || contextMenu.isOpen || downloadsPopup.isOpen || isDragging)
 
     property bool dockHidden: false
 
     function evaluateVisibility() {
-        if (fullscreenActive && ConfigService.fullscreenBehavior === "hide") {
-            if (keepVisible && ConfigService.revealOnEdge) {
-                hideTimer.stop();
-                if (dockHidden && !showTimer.running) {
-                    if (ConfigService.showDelayMs <= 0) dockHidden = false;
-                    else showTimer.start();
-                }
-            } else {
-                showTimer.stop();
-                hideTimer.stop();
-                dockHidden = true;
-            }
+        if (suppressEdgeAccess) {
+            showTimer.stop();
+            hideTimer.stop();
+            dockHidden = true;
             return;
         }
 
@@ -229,7 +295,7 @@ PanelWindow {
         interval: Math.max(0, ConfigService.showDelayMs)
         repeat: false
         onTriggered: {
-            if (dockWindow.keepVisible)
+            if (!dockWindow.suppressEdgeAccess && dockWindow.keepVisible)
                 dockWindow.dockHidden = false;
         }
     }
@@ -247,12 +313,25 @@ PanelWindow {
     onShouldAutoHideNowChanged: evaluateVisibility()
     onKeepVisibleChanged: evaluateVisibility()
     onFullscreenActiveChanged: evaluateVisibility()
+    onSuppressEdgeAccessChanged: {
+        if (suppressEdgeAccess) {
+            edgeHovered = false;
+            dockHovered = false;
+            pointerActive = false;
+            revealRequested = false;
+            hoveredKey = "";
+            hoveredIndex = -1;
+            contextMenu.close();
+            downloadsPopup.close();
+        }
+        evaluateVisibility();
+    }
 
     // -------------------------------------------------------------------------
-    // Zero-Allocation 240fps Apple macOS Parting-Wave Physics Engine
-    //   - ZERO JS array/object allocations per frame
-    //   - ZERO Wayland mask / input-region commits during hover
-    //   - Direct imperative update of icon x / width / scale + pill width
+    // Zero-Allocation VSync-Locked Spring Parting-Wave & FLIP Physics Engine
+    //   - Exact analytical damped harmonic oscillator (C1 velocity-continuous!)
+    //   - Frame-rate independent (identical smoothness at 60/144/240/280 Hz)
+    //   - ZERO per-frame allocations & ZERO idle CPU when settled
     // -------------------------------------------------------------------------
     property bool pointerActive: false
     property bool pointerLocked: false
@@ -264,6 +343,19 @@ PanelWindow {
     property real hoveredIconScale: 1.0
     property real currentTotalWidth: restContentWidth
 
+    // Smooth pill contraction absorber when items are removed
+    property real pillWidthExtra: 0.0
+    property real pillWidthExtraVel: 0.0
+
+    // Smooth tooltip horizontal glide state
+    property real tooltipCenterX: 0.0
+    property real tooltipCenterVel: 0.0
+    property bool _tooltipHasPos: false
+
+    // Reusable scalar registers for zero-allocation spring integration
+    property real _spX: 0.0
+    property real _spV: 0.0
+
     readonly property bool waveEngaged: pointerActive
         && ConfigService.enableMagnification
         && ConfigService.magnificationScale > 1.001
@@ -272,26 +364,19 @@ PanelWindow {
         && !downloadsPopup.isOpen
         && !dockHidden
 
-    property real waveStrength: waveEngaged ? 1.0 : 0.0
-    Behavior on waveStrength {
-        NumberAnimation {
-            duration: ConfigService.duration(150)
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
-        }
+    function wakePhysics() {
+        if (!wavePhysics.running)
+            wavePhysics.running = true;
     }
 
-    property real smoothRestX: targetRestX
-    Behavior on smoothRestX {
-        enabled: dockWindow.waveStrength > 0.04
-        NumberAnimation {
-            duration: ConfigService.duration(65)
-            easing.type: Easing.OutQuad
-        }
+    function updateWaveFrame() {
+        stepWaveFrame(0);
+        wakePhysics();
     }
 
-    onWaveStrengthChanged: updateWaveFrame()
-    onSmoothRestXChanged: updateWaveFrame()
+    onWaveEngagedChanged: wakePhysics()
+    onTargetRestXChanged: wakePhysics()
+    onHoveredIndexChanged: wakePhysics()
     onRestContentWidthChanged: updateWaveFrame()
 
     Connections {
@@ -301,50 +386,127 @@ PanelWindow {
         function onMagnificationScaleChanged() { dockWindow.updateWaveFrame(); }
         function onMagnificationRadiusChanged() { dockWindow.updateWaveFrame(); }
         function onEnableMagnificationChanged() { dockWindow.updateWaveFrame(); }
+        function onAnimationSpeedChanged() { dockWindow.wakePhysics(); }
+        function onAnimationEasingChanged() { dockWindow.wakePhysics(); }
     }
 
-    function updateWaveFrame() {
+    // Exact analytical damped harmonic oscillator step (writes result to _spX, _spV)
+    function integrateSpring(x, v, target, omega, zeta, dt) {
+        const dx = x - target;
+        if (zeta < 0.999) {
+            const wd = omega * Math.sqrt(1.0 - zeta * zeta);
+            const e = Math.exp(-zeta * omega * dt);
+            const c = Math.cos(wd * dt);
+            const sn = Math.sin(wd * dt);
+            const b = (v + zeta * omega * dx) / wd;
+            dockWindow._spX = target + e * (dx * c + b * sn);
+            dockWindow._spV = e * ((b * wd - dx * zeta * omega) * c - (dx * wd + b * zeta * omega) * sn);
+        } else {
+            const e = Math.exp(-omega * dt);
+            const vPlusWdx = v + omega * dx;
+            dockWindow._spX = target + (dx + vPlusWdx * dt) * e;
+            dockWindow._spV = (v - omega * vPlusWdx * dt) * e;
+        }
+    }
+
+    FrameAnimation {
+        id: wavePhysics
+        running: false
+        onTriggered: {
+            const dt = Math.min(0.033, Math.max(0.001, frameTime > 0 ? frameTime : 0.004));
+            dockWindow.stepWaveFrame(dt);
+        }
+    }
+
+    function stepWaveFrame(dt) {
         const n = dockModel.count;
         const base = ConfigService.iconSize;
         const gap = ConfigService.iconSpacing;
         const pitch = base + gap;
         const maxS = ConfigService.magnificationScale;
         const radiusPx = Math.max(pitch * 1.1, ConfigService.magnificationRadius * pitch);
-        const strength = dockWindow.waveStrength;
-        const cursorRestX = dockWindow.smoothRestX;
+        const engaged = dockWindow.waveEngaged;
+        const cursorRestX = dockWindow.targetRestX;
         const sepW = dockWindow.sepWidth;
+        const omega = ConfigService.springOmega;
+        const zeta = ConfigService.springZeta;
+        const advance = dt > 0;
 
         let restCursor = 0;
         let curX = 0;
+        let anyActive = false;
 
         for (let i = 0; i < n; i++) {
             const row = dockModel.get(i);
             const del = iconRepeater.itemAt(i);
             const isSep = row && row.itemType === "separator";
 
+            let sf = del ? del.slotFactor : 1.0;
+            if (del && advance) {
+                if (Math.abs(sf - 1.0) > 0.0004 || Math.abs(del.slotVel) > 0.002) {
+                    integrateSpring(sf, del.slotVel, 1.0, omega * 0.85, 1.0, dt);
+                    sf = Math.max(0.0, Math.min(1.0, dockWindow._spX));
+                    del.slotFactor = sf;
+                    del.slotVel = dockWindow._spV;
+                    anyActive = true;
+                } else {
+                    sf = 1.0;
+                    del.slotFactor = 1.0;
+                    del.slotVel = 0.0;
+                }
+
+                if (Math.abs(del.layoutShiftX) > 0.05 || Math.abs(del.layoutShiftVel) > 0.5) {
+                    integrateSpring(del.layoutShiftX, del.layoutShiftVel, 0.0, omega * 0.90, Math.max(0.86, zeta), dt);
+                    del.layoutShiftX = dockWindow._spX;
+                    del.layoutShiftVel = dockWindow._spV;
+                    anyActive = true;
+                } else if (del.layoutShiftX !== 0.0 || del.layoutShiftVel !== 0.0) {
+                    del.layoutShiftX = 0.0;
+                    del.layoutShiftVel = 0.0;
+                }
+            }
+
             if (isSep) {
-                if (del) {
-                    del.x = curX;
-                    del.width = sepW;
-                    del.iconScale = 1.0;
-                }
-                restCursor += sepW;
-                curX += sepW;
-            } else {
-                const restCenter = restCursor + pitch * 0.5;
-                let s = 1.0;
-                if (strength > 0.001) {
-                    const d = Math.abs(cursorRestX - restCenter);
-                    if (d < radiusPx) {
-                        const bell = 0.5 * (1.0 + Math.cos(Math.PI * d / radiusPx));
-                        s = 1.0 + (maxS - 1.0) * strength * bell;
-                    }
-                }
-                const w = base * s + gap;
+                const w = sepW * sf;
                 if (del) {
                     del.x = curX;
                     del.width = w;
-                    del.iconScale = s;
+                    del.iconScale = 1.0;
+                    del.iconScaleVel = 0.0;
+                }
+                restCursor += sepW;
+                curX += w;
+            } else {
+                const restCenter = restCursor + pitch * 0.5;
+                let targetS = 1.0;
+                if (engaged) {
+                    const d = Math.abs(cursorRestX - restCenter);
+                    if (d < radiusPx) {
+                        const bell = 0.5 * (1.0 + Math.cos(Math.PI * d / radiusPx));
+                        targetS = 1.0 + (maxS - 1.0) * bell;
+                    }
+                }
+
+                let s = del ? del.iconScale : 1.0;
+                if (del && advance) {
+                    if (Math.abs(s - targetS) > 0.0004 || Math.abs(del.iconScaleVel) > 0.002) {
+                        const sZeta = targetS > 1.001 ? zeta : Math.max(0.88, zeta);
+                        integrateSpring(s, del.iconScaleVel, targetS, omega, sZeta, dt);
+                        s = Math.max(0.94, dockWindow._spX);
+                        del.iconScale = s;
+                        del.iconScaleVel = dockWindow._spV;
+                        anyActive = true;
+                    } else {
+                        s = targetS;
+                        del.iconScale = targetS;
+                        del.iconScaleVel = 0.0;
+                    }
+                }
+
+                const w = (base * s + gap) * sf;
+                if (del) {
+                    del.x = curX;
+                    del.width = w;
                 }
                 if (i === dockWindow.hoveredIndex) {
                     dockWindow.hoveredCenterInStage = curX + w * 0.5;
@@ -355,7 +517,45 @@ PanelWindow {
             }
         }
 
-        dockWindow.currentTotalWidth = Math.max(48, curX);
+        if (advance) {
+            if (Math.abs(dockWindow.pillWidthExtra) > 0.06 || Math.abs(dockWindow.pillWidthExtraVel) > 0.5) {
+                integrateSpring(dockWindow.pillWidthExtra, dockWindow.pillWidthExtraVel, 0.0, omega * 0.85, 1.0, dt);
+                dockWindow.pillWidthExtra = Math.max(0.0, dockWindow._spX);
+                dockWindow.pillWidthExtraVel = dockWindow._spV;
+                anyActive = true;
+            } else if (dockWindow.pillWidthExtra !== 0.0 || dockWindow.pillWidthExtraVel !== 0.0) {
+                dockWindow.pillWidthExtra = 0.0;
+                dockWindow.pillWidthExtraVel = 0.0;
+            }
+        }
+
+        const totalW = Math.max(48, curX);
+        dockWindow.currentTotalWidth = totalW;
+
+        // Smooth tooltip horizontal glide synced with exact stage center (zero 1-frame lag!)
+        if (tooltipContainer.shown && dockWindow.hoveredIndex >= 0) {
+            const stageLeftInBand = (interactionBand.width - totalW) * 0.5;
+            const ttTarget = interactionBand.x + stageLeftInBand + dockWindow.hoveredCenterInStage;
+            if (!dockWindow._tooltipHasPos) {
+                dockWindow.tooltipCenterX = ttTarget;
+                dockWindow.tooltipCenterVel = 0.0;
+                dockWindow._tooltipHasPos = true;
+            } else if (advance) {
+                if (Math.abs(dockWindow.tooltipCenterX - ttTarget) > 0.08 || Math.abs(dockWindow.tooltipCenterVel) > 0.5) {
+                    integrateSpring(dockWindow.tooltipCenterX, dockWindow.tooltipCenterVel, ttTarget, omega * 1.25, 1.0, dt);
+                    dockWindow.tooltipCenterX = dockWindow._spX;
+                    dockWindow.tooltipCenterVel = dockWindow._spV;
+                    anyActive = true;
+                } else {
+                    dockWindow.tooltipCenterX = ttTarget;
+                    dockWindow.tooltipCenterVel = 0.0;
+                }
+            }
+        }
+
+        if (advance && !anyActive) {
+            wavePhysics.running = false;
+        }
     }
 
     readonly property bool menuOpen: contextMenu.isOpen
@@ -463,11 +663,35 @@ PanelWindow {
     function finishDrag() {
         const from = dragSource;
         const to = dragTarget;
+        const willMove = from >= 0 && to >= 0 && from !== to;
+
+        if (willMove) {
+            // Snapshot visual coordinates BEFORE clearing dragOffset/reorderOffset for zero-jump FLIP
+            dockWindow._pendingFlipMap = captureVisualSnapshot();
+            dockWindow._pendingOldTotalWidth = dockWindow.currentTotalWidth;
+        } else {
+            // Smoothly spring the released icon back into its original slot
+            for (let i = 0; i < dockModel.count; i++) {
+                const del = iconRepeater.itemAt(i);
+                if (del && Math.abs(del.dragOffset) > 0.1) {
+                    del.layoutShiftX += del.dragOffset;
+                }
+            }
+        }
+
         dragSource = -1;
         dragTarget = -1;
         draggingKey = "";
-        if (from >= 0 && to >= 0 && from !== to) {
+
+        for (let i = 0; i < dockModel.count; i++) {
+            const del = iconRepeater.itemAt(i);
+            if (del) del.dragOffset = 0;
+        }
+
+        if (willMove) {
             ConfigService.movePinned(from, to);
+        } else {
+            wakePhysics();
         }
     }
 
@@ -475,12 +699,16 @@ PanelWindow {
     // Precise Input Region Mask (Transparent background NEVER blocks windows!)
     // -------------------------------------------------------------------------
     mask: Region {
-        item: dockWindow.dockHidden
-            ? (ConfigService.revealOnEdge ? edgeRevealStrip : null)
-            : dockHitBox
+        item: dockWindow.suppressEdgeAccess
+            ? null
+            : (dockWindow.dockHidden
+                ? (ConfigService.revealOnEdge ? edgeRevealStrip : null)
+                : dockHitBox)
 
         Region {
-            item: (!dockWindow.dockHidden && ConfigService.revealOnEdge) ? edgeRevealStrip : null
+            item: (!dockWindow.suppressEdgeAccess && !dockWindow.dockHidden && ConfigService.revealOnEdge)
+                ? edgeRevealStrip
+                : null
         }
     }
 
@@ -500,6 +728,7 @@ PanelWindow {
             height: 4
 
             HoverHandler {
+                enabled: !dockWindow.suppressEdgeAccess
                 onHoveredChanged: {
                     dockWindow.edgeHovered = hovered;
                 }
@@ -516,38 +745,92 @@ PanelWindow {
 
             HoverHandler {
                 id: hitBoxHover
+                enabled: !dockWindow.suppressEdgeAccess
                 onHoveredChanged: {
                     dockWindow.dockHovered = hovered || dockHoverHandler.hovered;
                 }
             }
         }
 
-        // Authentic Apple macOS physical slide-in / slide-out (NO artificial opacity fade!)
+        // Authentic Apple macOS physical slide-in / slide-out with directional easing curves
         Item {
             id: slideContainer
             anchors.fill: parent
 
-            readonly property real hiddenSlideY: dockPill.height + ConfigService.bottomMargin + 14
-            property real slideY: dockWindow.dockHidden ? hiddenSlideY : 0
+            readonly property real hiddenSlideY: dockPill.height + ConfigService.bottomMargin + 20
+            property real slideY: 0
+            property bool _slideInitialized: false
 
-            Behavior on slideY {
-                NumberAnimation {
-                    duration: ConfigService.duration(dockWindow.dockHidden ? 230 : 280)
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: dockWindow.dockHidden
-                        ? [0.40, 0.0, 1.0, 1.0, 1.0, 1.0]
-                        : [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
+            function animateSlideTo(hidden) {
+                slideInAnim.stop();
+                slideOutAnim.stop();
+                const target = hidden ? hiddenSlideY : 0;
+                const dist = Math.abs(target - slideY);
+                if (dist < 0.5) {
+                    slideY = target;
+                    return;
+                }
+                const ratio = Math.max(0.35, Math.min(1.0, dist / Math.max(1, hiddenSlideY)));
+                if (hidden) {
+                    slideOutAnim.from = slideY;
+                    slideOutAnim.to = target;
+                    slideOutAnim.duration = ConfigService.duration(Math.round(250 * ratio));
+                    slideOutAnim.restart();
+                } else {
+                    slideInAnim.from = slideY;
+                    slideInAnim.to = target;
+                    slideInAnim.duration = ConfigService.duration(Math.round(310 * ratio));
+                    slideInAnim.restart();
+                }
+            }
+
+            NumberAnimation {
+                id: slideInAnim
+                target: slideContainer
+                property: "slideY"
+                duration: ConfigService.duration(310)
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: ConfigService.easeShowCurve
+            }
+
+            NumberAnimation {
+                id: slideOutAnim
+                target: slideContainer
+                property: "slideY"
+                duration: ConfigService.duration(250)
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: ConfigService.easeHideCurve
+            }
+
+            onHiddenSlideYChanged: {
+                if (!slideInAnim.running && !slideOutAnim.running && dockWindow.dockHidden)
+                    slideY = hiddenSlideY;
+            }
+
+            Component.onCompleted: {
+                slideY = dockWindow.dockHidden ? hiddenSlideY : 0;
+                _slideInitialized = true;
+            }
+
+            Connections {
+                target: dockWindow
+                function onDockHiddenChanged() {
+                    if (slideContainer._slideInitialized)
+                        slideContainer.animateSlideTo(dockWindow.dockHidden);
+                    else
+                        slideContainer.slideY = dockWindow.dockHidden ? slideContainer.hiddenSlideY : 0;
                 }
             }
 
             visible: slideY < hiddenSlideY - 0.5
+            opacity: Math.max(0.0, Math.min(1.0, (hiddenSlideY - slideY) / Math.max(1, hiddenSlideY * 0.22)))
 
             transform: Translate {
                 y: slideContainer.slideY
             }
 
             // -----------------------------------------------------------------
-            // Crisp Apple macOS Tooltip (snaps directly over hovered icon)
+            // Crisp Apple macOS Tooltip (spring-glides horizontally, locked Y!)
             // -----------------------------------------------------------------
             Item {
                 id: tooltipContainer
@@ -557,30 +840,65 @@ PanelWindow {
                     && dockWindow.hoveredKey.length > 0
                     && !dockWindow.isDragging
                     && !contextMenu.isOpen
+                    && !downloadsPopup.isOpen
                     && !dockWindow.dockHidden
 
-                readonly property real hoveredCenterInContainer: interactionBand.x + iconStage.x + dockWindow.hoveredCenterInStage
+                property real showProgress: 0.0
+
+                NumberAnimation {
+                    id: ttShowAnim
+                    target: tooltipContainer
+                    property: "showProgress"
+                    to: 1.0
+                    duration: ConfigService.duration(155)
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: ConfigService.easePopupOpenCurve
+                }
+
+                NumberAnimation {
+                    id: ttHideAnim
+                    target: tooltipContainer
+                    property: "showProgress"
+                    to: 0.0
+                    duration: ConfigService.duration(115)
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: ConfigService.easeHideCurve
+                }
+
+                onShowProgressChanged: {
+                    if (showProgress < 0.02 && !shown)
+                        dockWindow._tooltipHasPos = false;
+                }
+
+                onShownChanged: {
+                    if (shown) {
+                        ttHideAnim.stop();
+                        dockWindow.wakePhysics();
+                        ttShowAnim.restart();
+                    } else {
+                        ttShowAnim.stop();
+                        ttHideAnim.restart();
+                    }
+                }
+
                 readonly property real hoveredScale: dockWindow.hoveredIconScale
+                readonly property real iconExtraHeight: Math.max(0, (hoveredScale - 1.0) * ConfigService.iconSize)
 
                 x: Math.max(
                     10,
-                    Math.min(rootContainer.width - width - 10, hoveredCenterInContainer - width / 2)
+                    Math.min(rootContainer.width - width - 10, dockWindow.tooltipCenterX - width / 2)
                 )
 
-                readonly property real iconExtraHeight: Math.max(0, (hoveredScale - 1.0) * ConfigService.iconSize)
-                y: Math.max(4, dockPill.y - iconExtraHeight - height - 13) + (shown ? 0 : 4)
-
-                Behavior on y {
-                    NumberAnimation { duration: ConfigService.duration(85); easing.type: Easing.OutQuad }
-                }
+                // Direct Y binding tracks magnifying icon at full native refresh rate (zero restart jitter!)
+                y: Math.max(4, dockPill.y - iconExtraHeight - height - 13) + (1.0 - showProgress) * 7
 
                 width: tooltipPill.width
                 height: tooltipPill.height + 6
 
-                opacity: shown ? 1.0 : 0.0
-                Behavior on opacity {
-                    NumberAnimation { duration: ConfigService.duration(85); easing.type: Easing.OutQuad }
-                }
+                visible: showProgress > 0.01
+                opacity: showProgress
+                transformOrigin: Item.Bottom
+                scale: 0.90 + 0.10 * showProgress
 
                 Rectangle {
                     id: tooltipPill
@@ -592,6 +910,16 @@ PanelWindow {
                     color: ThemeService.tooltipBg
                     border.width: 1
                     border.color: ThemeService.tooltipBorder
+                    clip: true
+
+                    Behavior on width {
+                        enabled: tooltipContainer.shown && tooltipContainer.showProgress > 0.15
+                        NumberAnimation {
+                            duration: ConfigService.duration(130)
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: ConfigService.easeShowCurve
+                        }
+                    }
 
                     Text {
                         id: tooltipText
@@ -632,8 +960,23 @@ PanelWindow {
                 z: 1
 
                 readonly property real padX: 12
-                width: Math.max(92, dockWindow.currentTotalWidth + padX * 2)
+                width: Math.max(92, dockWindow.currentTotalWidth + dockWindow.pillWidthExtra + padX * 2)
                 height: ConfigService.iconSize + 24
+
+                Behavior on height {
+                    NumberAnimation {
+                        duration: ConfigService.duration(180)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: ConfigService.easeShowCurve
+                    }
+                }
+                Behavior on radius {
+                    NumberAnimation {
+                        duration: ConfigService.duration(180)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: ConfigService.easeShowCurve
+                    }
+                }
 
                 radius: Math.min(ConfigService.cornerRadius, Math.floor(height / 2))
                 color: ThemeService.dockBg
@@ -747,8 +1090,10 @@ PanelWindow {
                             isActive: model.isActive
                             isUrgent: model.isUrgent
 
+                            isDragMode: dockWindow.isDragging
                             isBeingDragged: dockWindow.isDragging && dockWindow.draggingKey === model.key
                             reorderOffset: dockWindow.reorderOffsetFor(model.pinnedIndex)
+                            slotFactor: dockWindow.initialLayoutDone ? 0.0 : 1.0
 
                             Component.onCompleted: Qt.callLater(dockWindow.updateWaveFrame)
 
@@ -820,6 +1165,7 @@ PanelWindow {
         // Window-level HoverHandler guarantees zero-gap auto-hide reveal handoff
         HoverHandler {
             id: windowPointer
+            enabled: !dockWindow.suppressEdgeAccess
         }
     }
 

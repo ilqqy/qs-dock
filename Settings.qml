@@ -744,6 +744,33 @@ FloatingWindow {
                                 value: ConfigService.animationSpeed
                                 onMoved: v => ConfigService.animationSpeed = v
                             }
+
+                            CardDivider {}
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Text {
+                                    text: "Кривая плавности (Easing)"
+                                    textFormat: Text.PlainText
+                                    color: ThemeService.textPrimary
+                                    font.family: ThemeService.fontFamily
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                }
+
+                                SegmentedControl {
+                                    options: [
+                                        { id: "smooth", label: "Плавная" },
+                                        { id: "snappy", label: "Быстрая" },
+                                        { id: "bouncy", label: "Пружинистая" },
+                                        { id: "gentle", label: "Мягкая" }
+                                    ]
+                                    currentId: ConfigService.animationEasing
+                                    onSelected: id => ConfigService.animationEasing = id
+                                }
+                            }
                         }
 
                         // Visual effect toggles card
@@ -1283,7 +1310,7 @@ FloatingWindow {
             ? ThemeService.accentSoft
             : (sbMouse.containsMouse ? ThemeService.controlBg : "transparent")
 
-        Behavior on color { ColorAnimation { duration: 110 } }
+        Behavior on color { ColorAnimation { duration: ConfigService.duration(130); easing.type: Easing.OutCubic } }
 
         RowLayout {
             anchors.fill: parent
@@ -1434,8 +1461,8 @@ FloatingWindow {
             border.color: tRow.checked ? ThemeService.accent : ThemeService.settingsCardBorder
             opacity: tRow.enabled ? 1.0 : 0.45
 
-            Behavior on color { ColorAnimation { duration: 150 } }
-            Behavior on border.color { ColorAnimation { duration: 150 } }
+            Behavior on color { ColorAnimation { duration: ConfigService.duration(170); easing.type: Easing.OutCubic } }
+            Behavior on border.color { ColorAnimation { duration: ConfigService.duration(170); easing.type: Easing.OutCubic } }
 
             Rectangle {
                 width: 18
@@ -1446,7 +1473,11 @@ FloatingWindow {
                 color: tRow.checked ? ThemeService.accentText : ThemeService.textPrimary
 
                 Behavior on x {
-                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                    NumberAnimation {
+                        duration: ConfigService.duration(190)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: ConfigService.easeShowCurve
+                    }
                 }
             }
 
@@ -1538,6 +1569,15 @@ FloatingWindow {
                 color: ThemeService.textPrimary
                 border.width: 2
                 border.color: ThemeService.accent
+                scale: sl.pressed ? 1.15 : (sl.hovered ? 1.06 : 1.0)
+
+                Behavior on scale {
+                    NumberAnimation {
+                        duration: ConfigService.duration(130)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: ConfigService.easeShowCurve
+                    }
+                }
             }
         }
     }
@@ -1548,12 +1588,42 @@ FloatingWindow {
         property string currentId: ""
         signal selected(string id)
 
+        readonly property int selectedIndex: {
+            for (let i = 0; i < options.length; i++) {
+                if (options[i] && options[i].id === currentId)
+                    return i;
+            }
+            return -1;
+        }
+
         Layout.fillWidth: true
         height: 34
         radius: 9
         color: ThemeService.controlBg
         border.width: 1
         border.color: ThemeService.settingsCardBorder
+
+        // Smooth sliding active pill indicator
+        Rectangle {
+            readonly property int cnt: Math.max(1, seg.options.length)
+            readonly property real innerW: Math.max(0, seg.width - 6)
+            readonly property real slotW: (innerW - (cnt - 1) * 3) / cnt
+            visible: seg.selectedIndex >= 0
+            y: 3
+            height: seg.height - 6
+            width: slotW
+            x: 3 + Math.max(0, seg.selectedIndex) * (slotW + 3)
+            radius: 7
+            color: ThemeService.accent
+
+            Behavior on x {
+                NumberAnimation {
+                    duration: ConfigService.duration(220)
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: ConfigService.easeShowCurve
+                }
+            }
+        }
 
         RowLayout {
             anchors.fill: parent
@@ -1570,11 +1640,9 @@ FloatingWindow {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     radius: 7
-                    color: isSelected
-                        ? ThemeService.accent
-                        : (segMouse.containsMouse ? ThemeService.controlHover : "transparent")
+                    color: (!isSelected && segMouse.containsMouse) ? ThemeService.controlHover : "transparent"
 
-                    Behavior on color { ColorAnimation { duration: 120 } }
+                    Behavior on color { ColorAnimation { duration: ConfigService.duration(120); easing.type: Easing.OutCubic } }
 
                     Text {
                         anchors.centerIn: parent
@@ -1584,6 +1652,8 @@ FloatingWindow {
                         font.family: ThemeService.fontFamily
                         font.pixelSize: 12
                         font.weight: isSelected ? Font.DemiBold : Font.Normal
+
+                        Behavior on color { ColorAnimation { duration: ConfigService.duration(140); easing.type: Easing.OutCubic } }
                     }
 
                     MouseArea {
@@ -1612,8 +1682,15 @@ FloatingWindow {
             : (aMouse.containsMouse ? ThemeService.controlHover : ThemeService.controlBg)
         border.width: primary ? 0 : 1
         border.color: ThemeService.settingsCardBorder
+        scale: aMouse.pressed ? 0.96 : 1.0
 
-        Behavior on color { ColorAnimation { duration: 110 } }
+        Behavior on scale {
+            NumberAnimation {
+                duration: ConfigService.duration(110)
+                easing.type: Easing.OutCubic
+            }
+        }
+        Behavior on color { ColorAnimation { duration: ConfigService.duration(120); easing.type: Easing.OutCubic } }
 
         Text {
             id: btnTxt
@@ -1648,6 +1725,11 @@ FloatingWindow {
         color: mMouse.containsMouse
             ? (destructive ? ThemeService.dangerSoft : ThemeService.controlHover)
             : ThemeService.controlBg
+        scale: mMouse.pressed ? 0.92 : 1.0
+
+        Behavior on color { ColorAnimation { duration: ConfigService.duration(120); easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: ConfigService.duration(110); easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: ConfigService.duration(140); easing.type: Easing.OutCubic } }
 
         Text {
             anchors.centerIn: parent
@@ -1693,6 +1775,8 @@ FloatingWindow {
             color: ThemeService.controlBg
             border.width: 1
             border.color: fInput.activeFocus ? ThemeService.accent : ThemeService.settingsCardBorder
+
+            Behavior on border.color { ColorAnimation { duration: ConfigService.duration(140); easing.type: Easing.OutCubic } }
 
             TextInput {
                 id: fInput
@@ -1756,6 +1840,8 @@ FloatingWindow {
             color: ThemeService.controlBg
             border.width: 1
             border.color: hexInput.activeFocus ? ThemeService.accent : ThemeService.settingsCardBorder
+
+            Behavior on border.color { ColorAnimation { duration: ConfigService.duration(140); easing.type: Easing.OutCubic } }
 
             TextInput {
                 id: hexInput

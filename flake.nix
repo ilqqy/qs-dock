@@ -38,6 +38,7 @@
         shellHook = ''
           export QML_IMPORT_PATH="${pkgs.quickshell}/lib/qt-6/qml''${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
           export QML2_IMPORT_PATH="$QML_IMPORT_PATH"
+          export QSG_USE_SIMPLE_ANIMATION_DRIVER="''${QSG_USE_SIMPLE_ANIMATION_DRIVER:-1}"
         '';
       };
     });

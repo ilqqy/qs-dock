@@ -36,6 +36,7 @@ in {
 
       Service = {
         Type = "simple";
+        Environment = ["QSG_USE_SIMPLE_ANIMATION_DRIVER=1"];
         ExecStart = "${cfg.package}/bin/qs-dock";
         Restart = "on-failure";
         RestartSec = 2;
