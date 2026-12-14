@@ -36,7 +36,7 @@ PanelWindow {
         }
         const rawLeft = Math.round(dockScreenX + centerInDock - popup.implicitWidth / 2);
         popup.menuLeftMargin = Math.max(12, Math.min(scrW - popup.implicitWidth - 12, rawLeft));
-        popup.menuBottomMargin = ConfigService.iconSize + 24 + ConfigService.bottomMargin + 14;
+        popup.menuBottomMargin = dockWindow.restPillHeight + ConfigService.bottomMargin + 14;
     }
 
     function openForItem(key, targetItem) {
@@ -63,7 +63,7 @@ PanelWindow {
     visible: false
     color: "transparent"
 
-    WlrLayershell.namespace: "qs-dock-menu"
+    WlrLayershell.namespace: dockWindow && dockWindow.blurEnabled ? "qs-dock-menu" : "qs-dock-menu-plain"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: popup.visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     exclusionMode: ExclusionMode.Ignore
@@ -479,6 +479,8 @@ PanelWindow {
             // -----------------------------------------------------------------
             IosMenuRow {
                 label: "Добавить приложение"
+                topLeftRadius: popup.dockMenuOnly ? card.radius : 0
+                topRightRadius: topLeftRadius
                 iconName: "plus.circle"
                 onTriggered: {
                     popup.close();
@@ -502,6 +504,8 @@ PanelWindow {
 
             IosMenuRow {
                 label: "Настройки Dock"
+                bottomLeftRadius: card.radius
+                bottomRightRadius: card.radius
                 iconName: "sliders"
                 onTriggered: {
                     popup.close();

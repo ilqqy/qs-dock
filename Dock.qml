@@ -8,13 +8,14 @@ PanelWindow {
 
     // Screen assigned by shell.qml Variants
     property var targetScreen: null
+    required property bool blurEnabled
     screen: targetScreen
 
     color: "transparent"
     visible: !ConfigService.forceHidden
 
     // Wayland Layer Shell configuration
-    WlrLayershell.namespace: "qs-dock"
+    WlrLayershell.namespace: blurEnabled ? "qs-dock" : "qs-dock-plain"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     // Fullscreen & layer priority
@@ -22,15 +23,8 @@ PanelWindow {
         ? AppService.hasFullscreenOnMonitor(targetScreen.name)
         : false
 
-    WlrLayershell.layer: {
-        if (ConfigService.fullscreenBehavior === "overlay")
-            return WlrLayer.Overlay;
-        if (ConfigService.fullscreenBehavior === "below")
-            return WlrLayer.Top;
-        // "hide" mode: stay on Overlay normally (never toggle on auto-hide so
-        // Hyprland never replays layersIn slide), drop to Top only in fullscreen
-        return fullscreenActive ? WlrLayer.Top : WlrLayer.Overlay;
-    }
+    // The trigger must still receive pointer events above a fullscreen client.
+    WlrLayershell.layer: ConfigService.fullscreenBehavior === "below" ? WlrLayer.Top : WlrLayer.Overlay
 
     // Optional screen space reservation (never active during autoHide/hideWhenOccupied/smartHide)
     readonly property bool reserveNow: ConfigService.reserveSpace
@@ -45,16 +39,9 @@ PanelWindow {
         bottom: true
     }
 
-    readonly property int maxMagnifiedIcon: Math.ceil(ConfigService.iconSize * Math.max(1.0, ConfigService.magnificationScale))
-    readonly property int maxWaveExtraWidth: Math.ceil(
-        ConfigService.iconSize * Math.max(0, ConfigService.magnificationScale - 1.0)
-        * Math.max(2.0, ConfigService.magnificationRadius * 1.15)
-    )
+    readonly property int maxMagnifiedIcon: Math.ceil(iconSize * ConfigService.magnificationScale)
 
-    implicitWidth: Math.min(
-        targetScreen ? targetScreen.width : 1920,
-        Math.max(restPillWidth + maxWaveExtraWidth + 96, 480)
-    )
+    implicitWidth: targetScreen ? targetScreen.width : 1920
     implicitHeight: maxMagnifiedIcon + ConfigService.bottomMargin + 128
 
     // -------------------------------------------------------------------------
@@ -136,29 +123,38 @@ PanelWindow {
         }
     }
 
-    Component.onCompleted: syncDockModel()
+    Component.onCompleted: {
+        syncDockModel();
+        visibilityReady = true;
+        evaluateVisibility();
+    }
 
     // -------------------------------------------------------------------------
     // Auto-Hide, Empty-Workspace Reveal, Smart-Hide & Fullscreen State Machine
     // -------------------------------------------------------------------------
-    property bool dockHovered: false
-    property bool edgeHovered: false
-    property bool revealRequested: false
+    property bool visibilityReady: false
+    property bool dockHidden: true
 
-    readonly property int slotPitch: ConfigService.iconSize + ConfigService.iconSpacing
-    readonly property int sepWidth: 16
-    readonly property int restPillHeight: ConfigService.iconSize + 24
-
-    readonly property real restContentWidth: {
+    readonly property real naturalWidth: {
         const _v = dockWindow.modelVersion;
         let w = 0;
         for (let i = 0; i < dockModel.count; i++) {
             const row = dockModel.get(i);
-            w += (row && row.itemType === "separator") ? sepWidth : slotPitch;
+            w += (row && row.itemType === "separator") ? 16 : ConfigService.iconSize + ConfigService.iconSpacing;
         }
         return Math.max(48, w);
     }
 
+    // Reserve room for the cosine wave and the pill padding on each output.
+    readonly property real waveBudget: ConfigService.enableMagnification
+        ? ConfigService.iconSize * (ConfigService.magnificationScale - 1)
+            * (Math.max(1.1, ConfigService.magnificationRadius) + 1) : 0
+    readonly property real fitScale: Math.min(1, Math.max(1, implicitWidth - 40) / (naturalWidth + waveBudget))
+    readonly property real iconSize: ConfigService.iconSize * fitScale
+    readonly property real slotPitch: (ConfigService.iconSize + ConfigService.iconSpacing) * fitScale
+    readonly property real sepWidth: 16 * fitScale
+    readonly property int restPillHeight: Math.ceil(iconSize) + 24
+    readonly property real restContentWidth: naturalWidth * fitScale
     readonly property int restPillWidth: Math.max(96, Math.ceil(restContentWidth) + 24)
 
     readonly property bool workspaceHasWindows: targetScreen
@@ -170,7 +166,7 @@ PanelWindow {
         : false
 
     readonly property bool shouldAutoHideNow: {
-        if (fullscreenActive && ConfigService.fullscreenBehavior === "hide")
+        if (fullscreenHide)
             return true;
         if (ConfigService.autoHide)
             return true;
@@ -181,77 +177,90 @@ PanelWindow {
         return false;
     }
 
-    readonly property bool keepVisible: windowPointer.hovered
-        || dockHovered || edgeHovered || revealRequested || contextMenu.isOpen || downloadsPopup.isOpen || isDragging
-
-    property bool dockHidden: false
+    readonly property bool fullscreenHide: fullscreenActive && ConfigService.fullscreenBehavior === "hide"
+    readonly property bool interacting: menuOpen || isDragging || manualReveal.running
+    readonly property bool atEdge: ConfigService.revealOnEdge && (fileDrop.containsDrag || (surfaceHover.containsMouse
+        && surfaceHover.mouseY >= edgeRevealStrip.y
+        && surfaceHover.mouseX >= edgeRevealStrip.x
+        && surfaceHover.mouseX < edgeRevealStrip.x + edgeRevealStrip.width))
+    // Only the edge can start a reveal. Once open, allow movement up to the icons.
+    readonly property bool keepVisible: interacting || atEdge || (!dockHidden && surfaceHover.containsMouse)
+    readonly property int revealDelay: ConfigService.showDelayMs
+        + (fullscreenHide && ConfigService.showDelayMs > 0 ? 120 : 0)
 
     function evaluateVisibility() {
-        if (fullscreenActive && ConfigService.fullscreenBehavior === "hide") {
-            if (keepVisible && ConfigService.revealOnEdge) {
-                hideTimer.stop();
-                if (dockHidden && !showTimer.running) {
-                    if (ConfigService.showDelayMs <= 0) dockHidden = false;
-                    else showTimer.start();
-                }
-            } else {
-                showTimer.stop();
-                hideTimer.stop();
-                dockHidden = true;
-            }
-            return;
-        }
-
-        if (!shouldAutoHideNow) {
+        if (!visibilityReady) return;
+        if (ConfigService.forceHidden) {
+            showTimer.stop();
+            hideTimer.stop();
+            dockHidden = true;
+        } else if (!shouldAutoHideNow || interacting) {
             showTimer.stop();
             hideTimer.stop();
             dockHidden = false;
-            return;
-        }
-
-        if (keepVisible) {
+        } else if (keepVisible) {
             hideTimer.stop();
-            if (dockHidden) {
-                if (ConfigService.showDelayMs <= 0) dockHidden = false;
-                else if (!showTimer.running) showTimer.start();
-            }
+            if (!dockHidden) return;
+            if (revealDelay === 0) dockHidden = false;
+            else if (!showTimer.running) showTimer.start();
         } else {
             showTimer.stop();
-            if (!dockHidden) {
-                if (ConfigService.hideDelayMs <= 0) dockHidden = true;
-                else if (!hideTimer.running) hideTimer.start();
+            if (dockHidden) return;
+            if (ConfigService.hideDelayMs === 0) dockHidden = true;
+            else if (!hideTimer.running) hideTimer.start();
+        }
+    }
+
+    function revealManually() {
+        manualReveal.restart();
+        evaluateVisibility();
+    }
+
+    Timer {
+        id: manualReveal
+        interval: 2000
+    }
+
+    Connections {
+        target: ConfigService
+        function onForceHiddenChanged() {
+            if (ConfigService.forceHidden) {
+                manualReveal.stop();
+                dockWindow.closeContextMenu();
+                dockWindow.clearHover();
+                dockWindow.finishDrag(false);
+                dockWindow.pointerLocked = false;
             }
+            dockWindow.evaluateVisibility();
         }
     }
 
     Timer {
         id: showTimer
-        interval: Math.max(0, ConfigService.showDelayMs)
-        repeat: false
+        interval: dockWindow.revealDelay
         onTriggered: {
-            if (dockWindow.keepVisible)
+            if (dockWindow.atEdge)
                 dockWindow.dockHidden = false;
         }
     }
 
     Timer {
         id: hideTimer
-        interval: Math.max(0, ConfigService.hideDelayMs)
-        repeat: false
+        interval: ConfigService.hideDelayMs
         onTriggered: {
             if (dockWindow.shouldAutoHideNow && !dockWindow.keepVisible)
                 dockWindow.dockHidden = true;
         }
     }
 
+    onDockHiddenChanged: if (dockHidden) clearHover()
     onShouldAutoHideNowChanged: evaluateVisibility()
     onKeepVisibleChanged: evaluateVisibility()
-    onFullscreenActiveChanged: evaluateVisibility()
+    onInteractingChanged: evaluateVisibility()
 
     // -------------------------------------------------------------------------
     // Zero-Allocation 240fps Apple macOS Parting-Wave Physics Engine
     //   - ZERO JS array/object allocations per frame
-    //   - ZERO Wayland mask / input-region commits during hover
     //   - Direct imperative update of icon x / width / scale + pill width
     // -------------------------------------------------------------------------
     property bool pointerActive: false
@@ -293,6 +302,7 @@ PanelWindow {
     onWaveStrengthChanged: updateWaveFrame()
     onSmoothRestXChanged: updateWaveFrame()
     onRestContentWidthChanged: updateWaveFrame()
+    onFitScaleChanged: if (visibilityReady) updateWaveFrame()
 
     Connections {
         target: ConfigService
@@ -305,10 +315,10 @@ PanelWindow {
 
     function updateWaveFrame() {
         const n = dockModel.count;
-        const base = ConfigService.iconSize;
-        const gap = ConfigService.iconSpacing;
-        const pitch = base + gap;
-        const maxS = ConfigService.magnificationScale;
+        const base = iconSize;
+        const pitch = slotPitch;
+        const gap = pitch - base;
+        const maxS = ConfigService.enableMagnification ? ConfigService.magnificationScale : 1;
         const radiusPx = Math.max(pitch * 1.1, ConfigService.magnificationRadius * pitch);
         const strength = dockWindow.waveStrength;
         const cursorRestX = dockWindow.smoothRestX;
@@ -358,9 +368,10 @@ PanelWindow {
         dockWindow.currentTotalWidth = Math.max(48, curX);
     }
 
-    readonly property bool menuOpen: contextMenu.isOpen
+    readonly property bool menuOpen: contextMenu.isOpen || downloadsPopup.isOpen
 
     function openContextMenuForIndex(idx) {
+        downloadsPopup.close();
         if (idx < 0 || idx >= dockModel.count) {
             contextMenu.openForDock(dockPill);
             return;
@@ -380,6 +391,7 @@ PanelWindow {
     }
 
     function openDownloadsPopup() {
+        contextMenu.close();
         for (let i = 0; i < dockModel.count; i++) {
             const row = dockModel.get(i);
             if (row && row.itemType === "downloads") {
@@ -389,6 +401,13 @@ PanelWindow {
             }
         }
         downloadsPopup.toggleFor(dockPill);
+    }
+
+    function clearHover() {
+        pointerActive = false;
+        hoveredKey = "";
+        hoveredName = "";
+        hoveredIndex = -1;
     }
 
     function updateHoverFromStageX(xInStage) {
@@ -423,6 +442,7 @@ PanelWindow {
             hoveredName = it.appName;
         } else {
             hoveredKey = "";
+            hoveredName = "";
         }
     }
 
@@ -449,8 +469,7 @@ PanelWindow {
         dragSource = pinnedIdx;
         dragTarget = pinnedIdx;
         draggingKey = key;
-        hoveredKey = "";
-        hoveredIndex = -1;
+        clearHover();
     }
 
     function updateDrag(centerXInStage) {
@@ -460,13 +479,13 @@ PanelWindow {
         dragTarget = Math.max(0, Math.min(maxIdx, Math.floor(centerXInStage / pitch)));
     }
 
-    function finishDrag() {
+    function finishDrag(commit) {
         const from = dragSource;
         const to = dragTarget;
         dragSource = -1;
         dragTarget = -1;
         draggingKey = "";
-        if (from >= 0 && to >= 0 && from !== to) {
+        if (commit && from >= 0 && to >= 0 && from !== to) {
             ConfigService.movePinned(from, to);
         }
     }
@@ -475,12 +494,13 @@ PanelWindow {
     // Precise Input Region Mask (Transparent background NEVER blocks windows!)
     // -------------------------------------------------------------------------
     mask: Region {
-        item: dockWindow.dockHidden
-            ? (ConfigService.revealOnEdge ? edgeRevealStrip : null)
-            : dockHitBox
+        id: inputRegion
+        item: ConfigService.revealOnEdge && (dockWindow.dockHidden || dockWindow.atEdge)
+            ? edgeRevealStrip : null
 
         Region {
-            item: (!dockWindow.dockHidden && ConfigService.revealOnEdge) ? edgeRevealStrip : null
+            item: dockWindow.dockHidden ? null : dockHitBox
+            radius: Math.round(dockPill.radius)
         }
     }
 
@@ -491,35 +511,86 @@ PanelWindow {
         id: rootContainer
         anchors.fill: parent
 
-        // Thin 4px bottom-edge hot strip to reveal hidden dock (FIXED size!)
+        // Wayland sends drag events instead of normal pointer motion during a drop.
+        DropArea {
+            id: fileDrop
+            anchors.fill: parent
+            keys: ["text/uri-list"]
+            enabled: ConfigService.showDownloads && !downloadsPopup.draggingFile
+            property var targetIcon: null
+
+            function iconAt(x, y) {
+                if (dockWindow.dockHidden) return null;
+                const pt = iconStage.mapFromItem(fileDrop, x, y);
+                const icon = iconStage.childAt(pt.x, pt.y);
+                return icon && icon.itemType === "downloads" ? icon : null;
+            }
+
+            onEntered: drag => {
+                drag.accepted = !!(drag.supportedActions & Qt.CopyAction);
+                if (drag.accepted) {
+                    drag.action = Qt.CopyAction;
+                    targetIcon = iconAt(drag.x, drag.y);
+                }
+            }
+            onPositionChanged: drag => {
+                targetIcon = iconAt(drag.x, drag.y);
+                drag.action = Qt.CopyAction;
+            }
+            onExited: targetIcon = null
+            onDropped: drop => {
+                targetIcon = null;
+                if (iconAt(drop.x, drop.y) && (drop.supportedActions & Qt.CopyAction)
+                        && AppService.copyToDownloads(drop.urls))
+                    drop.accept(Qt.CopyAction);
+                else
+                    drop.accepted = false;
+            }
+        }
+
+        // Observe the parent so sibling hover handlers cannot mask the edge.
+        MouseArea {
+            id: surfaceHover
+            anchors.fill: parent
+            z: 10
+            acceptedButtons: Qt.NoButton
+            hoverEnabled: true
+            onContainsMouseChanged: {
+                if (containsMouse) manualReveal.stop();
+                updateIconHover();
+            }
+            onPositionChanged: updateIconHover()
+
+            function updateIconHover() {
+                if (containsMouse && !dockWindow.dockHidden) {
+                    const pt = iconStage.mapFromItem(rootContainer, mouseX, mouseY);
+                    if (pt.x >= -14 && pt.x <= dockWindow.currentTotalWidth + 14
+                        && pt.y <= iconStage.height && pt.y >= iconStage.height - interactionBand.height) {
+                        dockWindow.pointerActive = true;
+                        dockWindow.updateHoverFromStageX(pt.x);
+                        return;
+                    }
+                }
+                dockWindow.clearHover();
+            }
+        }
+
+        // Leave the corners available for compositor gestures.
         Item {
             id: edgeRevealStrip
             anchors.bottom: parent.bottom
             anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.min(parent.width, Math.max(dockWindow.restPillWidth + 120, 420))
-            height: 4
-
-            HoverHandler {
-                onHoveredChanged: {
-                    dockWindow.edgeHovered = hovered;
-                }
-            }
+            width: Math.max(0, parent.width - 16)
+            height: 1
         }
 
-        // FIXED-SIZE input hitbox during hover -> ZERO Wayland set_input_region commits at 240fps!
+        // Match the visible pill, including its animated position.
         Item {
             id: dockHitBox
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            width: Math.min(parent.width, dockWindow.restPillWidth + dockWindow.maxWaveExtraWidth + 24)
-            height: dockWindow.maxMagnifiedIcon + ConfigService.bottomMargin + 30
-
-            HoverHandler {
-                id: hitBoxHover
-                onHoveredChanged: {
-                    dockWindow.dockHovered = hovered || dockHoverHandler.hovered;
-                }
-            }
+            x: Math.round(dockPill.x)
+            y: Math.round(dockPill.y + slideContainer.slideY)
+            width: Math.round(dockPill.width)
+            height: dockPill.height
         }
 
         // Authentic Apple macOS physical slide-in / slide-out (NO artificial opacity fade!)
@@ -532,7 +603,7 @@ PanelWindow {
 
             Behavior on slideY {
                 NumberAnimation {
-                    duration: ConfigService.duration(dockWindow.dockHidden ? 230 : 280)
+                    duration: ConfigService.duration(dockWindow.dockHidden ? 230 : 150)
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: dockWindow.dockHidden
                         ? [0.40, 0.0, 1.0, 1.0, 1.0, 1.0]
@@ -556,7 +627,7 @@ PanelWindow {
                     && dockWindow.hoveredIndex >= 0
                     && dockWindow.hoveredKey.length > 0
                     && !dockWindow.isDragging
-                    && !contextMenu.isOpen
+                    && !dockWindow.menuOpen
                     && !dockWindow.dockHidden
 
                 readonly property real hoveredCenterInContainer: interactionBand.x + iconStage.x + dockWindow.hoveredCenterInStage
@@ -567,7 +638,7 @@ PanelWindow {
                     Math.min(rootContainer.width - width - 10, hoveredCenterInContainer - width / 2)
                 )
 
-                readonly property real iconExtraHeight: Math.max(0, (hoveredScale - 1.0) * ConfigService.iconSize)
+                readonly property real iconExtraHeight: Math.max(0, (hoveredScale - 1.0) * dockWindow.iconSize)
                 y: Math.max(4, dockPill.y - iconExtraHeight - height - 13) + (shown ? 0 : 4)
 
                 Behavior on y {
@@ -633,7 +704,7 @@ PanelWindow {
 
                 readonly property real padX: 12
                 width: Math.max(92, dockWindow.currentTotalWidth + padX * 2)
-                height: ConfigService.iconSize + 24
+                height: dockWindow.restPillHeight
 
                 radius: Math.min(ConfigService.cornerRadius, Math.floor(height / 2))
                 color: ThemeService.dockBg
@@ -676,46 +747,15 @@ PanelWindow {
             }
 
             // -----------------------------------------------------------------
-            // Continuous Hover Tracking Zone (FIXED width -> zero hover churn!)
+            // Continuous hover tracking above the expanded icons
             // -----------------------------------------------------------------
             Item {
                 id: interactionBand
                 anchors.horizontalCenter: dockPill.horizontalCenter
                 anchors.bottom: dockPill.bottom
-                width: Math.min(rootContainer.width, dockWindow.restPillWidth + dockWindow.maxWaveExtraWidth + 24)
+                width: dockPill.width
                 height: Math.max(dockPill.height, dockWindow.maxMagnifiedIcon + 26)
                 z: 2
-
-                HoverHandler {
-                    id: dockHoverHandler
-                    onHoveredChanged: {
-                        dockWindow.dockHovered = hovered || hitBoxHover.hovered;
-                        if (hovered) {
-                            const pt = iconStage.mapFromItem(interactionBand, point.position.x, point.position.y);
-                            const insidePill = pt.x >= -14 && pt.x <= dockWindow.currentTotalWidth + 14;
-                            dockWindow.pointerActive = insidePill;
-                            if (insidePill)
-                                dockWindow.updateHoverFromStageX(pt.x);
-                        } else {
-                            dockWindow.pointerActive = false;
-                            dockWindow.hoveredKey = "";
-                            dockWindow.hoveredIndex = -1;
-                        }
-                    }
-                    onPointChanged: {
-                        if (hovered) {
-                            const pt = iconStage.mapFromItem(interactionBand, point.position.x, point.position.y);
-                            const insidePill = pt.x >= -14 && pt.x <= dockWindow.currentTotalWidth + 14;
-                            dockWindow.pointerActive = insidePill;
-                            if (insidePill) {
-                                dockWindow.updateHoverFromStageX(pt.x);
-                            } else {
-                                dockWindow.hoveredKey = "";
-                                dockWindow.hoveredIndex = -1;
-                            }
-                        }
-                    }
-                }
 
                 // Frame-locked Apple Parting-Wave Stage (ZERO Row reflow, ZERO allocations!)
                 Item {
@@ -723,7 +763,7 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
                     width: dockWindow.currentTotalWidth
-                    height: ConfigService.iconSize + 24
+                    height: dockWindow.restPillHeight
 
                     Repeater {
                         id: iconRepeater
@@ -732,10 +772,12 @@ PanelWindow {
                         onCountChanged: Qt.callLater(dockWindow.updateWaveFrame)
 
                         DockIcon {
+                            id: dockIcon
                             required property int index
                             required property var model
 
                             itemKey: model.key
+                            baseSize: dockWindow.iconSize
                             itemType: model.itemType
                             appId: model.appId
                             pinnedIndex: model.pinnedIndex
@@ -750,7 +792,29 @@ PanelWindow {
                             isBeingDragged: dockWindow.isDragging && dockWindow.draggingKey === model.key
                             reorderOffset: dockWindow.reorderOffsetFor(model.pinnedIndex)
 
-                            Component.onCompleted: Qt.callLater(dockWindow.updateWaveFrame)
+                            Rectangle {
+                                visible: fileDrop.targetIcon === dockIcon
+                                anchors.fill: parent
+                                radius: 10
+                                color: ThemeService.withAlpha(ThemeService.accent, 0.18)
+                                border.color: ThemeService.accent
+                                border.width: 2
+                            }
+
+                            // Only magnified icons extend the input area above the pill.
+                            Region {
+                                id: iconTip
+                                height: dockWindow.dockHidden ? 0
+                                    : Math.max(0, Math.ceil(dockIcon.renderedSize + 13 - dockPill.height))
+                                width: height > 0 ? Math.ceil(dockIcon.renderedSize) : 0
+                                x: height > 0 ? Math.round(interactionBand.x + iconStage.x
+                                    + dockIcon.x + (dockIcon.width - width) / 2) : 0
+                                y: height > 0 ? dockHitBox.y - height : 0
+                            }
+                            Component.onCompleted: {
+                                inputRegion.regions.push(iconTip);
+                                Qt.callLater(dockWindow.updateWaveFrame);
+                            }
 
                             onClicked: k => {
                                 const it = AppService.itemByKey(k);
@@ -793,7 +857,7 @@ PanelWindow {
 
                             onDragStarted: (k, pIdx) => dockWindow.beginDrag(k, pIdx)
                             onDragMoved: cx => dockWindow.updateDrag(cx)
-                            onDragFinished: () => dockWindow.finishDrag()
+                            onDragFinished: commit => dockWindow.finishDrag(commit)
                         }
                     }
                 }
@@ -817,10 +881,6 @@ PanelWindow {
             }
         }
 
-        // Window-level HoverHandler guarantees zero-gap auto-hide reveal handoff
-        HoverHandler {
-            id: windowPointer
-        }
     }
 
     // -------------------------------------------------------------------------

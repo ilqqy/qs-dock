@@ -12,6 +12,7 @@ PanelWindow {
     property int menuLeftMargin: 0
     property int menuBottomMargin: 96
     readonly property bool isOpen: visible
+    property bool draggingFile: false
 
     function computePosition(targetItem) {
         if (!dockWindow || !dockWindow.targetScreen)
@@ -25,7 +26,7 @@ PanelWindow {
         }
         const rawLeft = Math.round(dockScreenX + centerInDock - popup.implicitWidth / 2);
         popup.menuLeftMargin = Math.max(12, Math.min(scrW - popup.implicitWidth - 12, rawLeft));
-        popup.menuBottomMargin = ConfigService.iconSize + 24 + ConfigService.bottomMargin + 14;
+        popup.menuBottomMargin = dockWindow.restPillHeight + ConfigService.bottomMargin + 14;
     }
 
     function toggleFor(targetItem) {
@@ -47,7 +48,7 @@ PanelWindow {
     color: "transparent"
 
     // Shares qs-dock-menu namespace -> automatically gets Hyprland frosted blur!
-    WlrLayershell.namespace: "qs-dock-menu"
+    WlrLayershell.namespace: dockWindow && dockWindow.blurEnabled ? "qs-dock-menu" : "qs-dock-menu-plain"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: popup.visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     exclusionMode: ExclusionMode.Ignore
@@ -63,18 +64,32 @@ PanelWindow {
         bottom: popup.menuBottomMargin
     }
 
-    readonly property int listDesiredHeight: Math.min(
-        336,
-        Math.max(88, AppService.downloadsList.length * 52)
-    )
+    readonly property int rowHeight: 52
+    readonly property int listDesiredHeight: AppService.downloadsList.length === 0
+        ? 88 : Math.min(6, AppService.downloadsList.length) * rowHeight
 
     implicitWidth: 324
     implicitHeight: 54 + 1 + listDesiredHeight + 1 + 42
 
     HyprlandFocusGrab {
         windows: [popup]
-        active: popup.visible
-        onCleared: popup.close()
+        active: popup.visible && !popup.draggingFile
+        onCleared: if (!popup.draggingFile) popup.close()
+    }
+
+    // Keep the Wayland source surface alive while allowing drops through it.
+    mask: Region { item: popup.draggingFile ? null : card }
+    Item {
+        id: fileDrag
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.CopyAction
+        Drag.proposedAction: Qt.CopyAction
+        Drag.imageSourceSize: Qt.size(40, 40)
+        Drag.hotSpot: Qt.point(16, 16)
+        Drag.onDragFinished: {
+            popup.close();
+            popup.draggingFile = false;
+        }
     }
 
     // Unified iOS Liquid Glass palette harmonized with Pywal
@@ -96,6 +111,7 @@ PanelWindow {
 
     Rectangle {
         id: card
+        visible: !popup.draggingFile
         anchors.fill: parent
         radius: 16
         color: popup.iosSurface
@@ -246,7 +262,7 @@ PanelWindow {
                         required property int index
 
                         width: filesList.width
-                        height: 52
+                        height: popup.rowHeight
                         color: fileMouse.containsMouse ? popup.iosRowHover : "transparent"
 
                         Behavior on color { ColorAnimation { duration: 80 } }
@@ -276,9 +292,10 @@ PanelWindow {
                                 clip: true
 
                                 Image {
+                                    id: thumbnail
                                     anchors.fill: parent
                                     source: fileRow.modelData.isImage
-                                        ? ("file://" + fileRow.modelData.path)
+                                        ? fileRow.modelData.fileUrl
                                         : AppService.iconSourceFor(fileRow.modelData.iconName)
                                     sourceSize: Qt.size(72, 72)
                                     fillMode: fileRow.modelData.isImage
@@ -322,7 +339,23 @@ PanelWindow {
                             hoverEnabled: true
                             preventStealing: true
                             cursorShape: Qt.PointingHandCursor
+                            property point origin
+                            property bool dragged: false
+                            onPressed: mouse => {
+                                origin = Qt.point(mouse.x, mouse.y);
+                                dragged = false;
+                            }
+                            onPositionChanged: mouse => {
+                                if (!pressed || dragged || Math.hypot(mouse.x - origin.x, mouse.y - origin.y)
+                                        < Qt.styleHints.startDragDistance) return;
+                                dragged = true;
+                                fileDrag.Drag.mimeData = { "text/uri-list": [fileRow.modelData.fileUrl] };
+                                fileDrag.Drag.imageSource = thumbnail.source;
+                                popup.draggingFile = true;
+                                fileDrag.Drag.active = true;
+                            }
                             onClicked: {
+                                if (dragged) return;
                                 AppService.openFile(fileRow.modelData.path);
                                 popup.close();
                             }
@@ -351,6 +384,8 @@ PanelWindow {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 42
+                bottomLeftRadius: card.radius
+                bottomRightRadius: card.radius
                 color: openDirMouse.containsMouse ? popup.iosRowHover : "transparent"
 
                 Behavior on color { ColorAnimation { duration: 80 } }

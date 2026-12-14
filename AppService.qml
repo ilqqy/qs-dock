@@ -955,7 +955,7 @@ Singleton {
             if (ww <= 0 || wh <= 0) continue;
 
             const overlapsX = wx < dockRight && (wx + ww) > dockLeft;
-            const overlapsY = wy < (Number(mon.y) + logicalH) && (wy + wh) > dockTop;
+            const overlapsY = wy < dockBottom && (wy + wh) > dockTop;
             if (overlapsX && overlapsY)
                 return true;
         }
@@ -1041,6 +1041,39 @@ Singleton {
             downloadsProc.running = true;
     }
 
+    function copyToDownloads(urls) {
+        if (copyProc.running || !urls.length) return false;
+        const paths = [];
+        for (const url of urls) {
+            const uri = String(url);
+            if (!uri.startsWith("file:///")) return false;
+            try {
+                const path = decodeURIComponent(uri.slice(7));
+                if (path.includes("\0")) return false;
+                paths.push(path);
+            } catch (e) {
+                return false;
+            }
+        }
+        // Pass paths as arguments, never interpolate them into the shell script.
+        copyProc.command = ["sh", "-c",
+            'for f do [ -f "$f" ] || exit 1; done; ' +
+            'exec cp --update=none-fail --target-directory="$HOME/Downloads" -- "$@"',
+            "qs-dock-copy"].concat(paths);
+        copyProc.running = true;
+        return true;
+    }
+
+    Process {
+        id: copyProc
+        onExited: (code, status) => {
+            root.refreshDownloads();
+            if (code !== 0 || status !== 0)
+                Quickshell.execDetached(["notify-send", "Загрузки",
+                    "Не все файлы скопированы. Проверьте имена и доступ к файлам."]);
+        }
+    }
+
     function refreshTrash() {
         if (!trashProc.running)
             trashProc.running = true;
@@ -1070,13 +1103,13 @@ Singleton {
         command: [
             "sh", "-c",
             "dir=\"$HOME/Downloads\"; [ -d \"$dir\" ] || exit 0; " +
-            "find \"$dir\" -mindepth 1 -maxdepth 1 -not -name '.*' -printf '%T@\\t%y\\t%s\\t%f\\n' 2>/dev/null " +
-            "| sort -rn"
+            "find \"$dir\" -mindepth 1 -maxdepth 1 -not -name '.*' -printf '%T@\\t%y\\t%s\\t%f\\0' 2>/dev/null " +
+            "| sort -zrn"
         ]
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: {
-                const lines = text.trim().length > 0 ? text.trim().split("\n") : [];
+                const lines = text.split("\0").filter(line => line.length > 0);
                 const dir = ConfigService.homeDir + "/Downloads";
                 const out = [];
                 const maxItems = Math.min(lines.length, 16);
@@ -1093,6 +1126,7 @@ Singleton {
                     out.push({
                         name: name,
                         path: fullPath,
+                        fileUrl: "file://" + fullPath.split("/").map(part => encodeURIComponent(part)).join("/"),
                         isDir: isDir,
                         sizeText: isDir ? "Папка" : root.formatBytes(sizeBytes),
                         dateText: dateStr,

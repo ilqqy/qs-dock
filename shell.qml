@@ -41,14 +41,15 @@ ShellRoot {
         return [screens[0]];
     }
 
-    // One Dock PanelWindow per selected monitor
+    // Layer-shell namespaces are fixed when a surface is created.
     Variants {
         id: dockVariants
-        model: root.activeScreens
+        model: root.activeScreens.map(s => ({ output: s, blur: ConfigService.enableBlur }))
 
         delegate: Dock {
             required property var modelData
-            targetScreen: modelData
+            targetScreen: modelData.output
+            blurEnabled: modelData.blur
         }
     }
 
@@ -67,11 +68,16 @@ ShellRoot {
         target: "dock"
 
         function toggleDock(): void {
-            ConfigService.forceHidden = !ConfigService.forceHidden;
+            if (dockVariants.instances.some(d => d.visible && !d.dockHidden))
+                hideDock();
+            else
+                showDock();
         }
 
         function showDock(): void {
             ConfigService.forceHidden = false;
+            for (const dock of dockVariants.instances)
+                dock.revealManually();
         }
 
         function hideDock(): void {
@@ -83,6 +89,7 @@ ShellRoot {
         }
 
         function openMenu(index: int): void {
+            if (ConfigService.forceHidden) return;
             const inst = dockVariants.instances;
             if (inst && inst.length > 0 && inst[0]) {
                 inst[0].openContextMenuForIndex(index);
@@ -99,6 +106,7 @@ ShellRoot {
         }
 
         function openDownloads(): void {
+            if (ConfigService.forceHidden) return;
             const inst = dockVariants.instances;
             if (inst && inst.length > 0 && inst[0]) {
                 inst[0].openDownloadsPopup();
@@ -112,12 +120,15 @@ ShellRoot {
         function status(): string {
             const inst = dockVariants.instances;
             const d0 = (inst && inst.length > 0) ? inst[0] : null;
+            const shown = inst.some(d => d.visible && !d.dockHidden);
+            const hovered = inst.find(d => d.visible && !d.dockHidden && d.pointerActive);
             return JSON.stringify({
-                visible: !ConfigService.forceHidden,
-                dockHidden: d0 ? d0.dockHidden : false,
-                menuOpen: d0 ? d0.menuOpen : false,
-                pointerActive: d0 ? d0.pointerActive : false,
-                hoveredName: d0 ? d0.hoveredName : "",
+                visible: shown,
+                forceHidden: ConfigService.forceHidden,
+                dockHidden: !shown,
+                menuOpen: inst.some(d => d.menuOpen),
+                pointerActive: !!hovered,
+                hoveredName: hovered ? hovered.hoveredName : "",
                 settingsOpen: ConfigService.settingsOpen,
                 themeMode: ConfigService.themeMode,
                 pywalAvailable: ThemeService.pywalAvailable,

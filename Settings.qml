@@ -1053,7 +1053,7 @@ FloatingWindow {
                             CardDivider {}
 
                             ToggleRow {
-                                label: "Автоматическое скрытие (всегда)"
+                                label: "Автоскрытие как в macOS"
                                 description: "Скрывать Dock даже на пустых воркспейсах, когда курсор вне панели"
                                 checked: ConfigService.autoHide
                                 onToggled: v => ConfigService.autoHide = v
@@ -1071,8 +1071,8 @@ FloatingWindow {
                             CardDivider {}
 
                             ToggleRow {
-                                label: "Появление при приближении курсора к краю экрана"
-                                description: "Показывать скрытый Dock при подведении мыши к нижнему краю"
+                                label: "Появление у нижнего края экрана"
+                                description: "Удерживайте курсор у самого края, вне углов. В полноэкранном режиме «Скрывать» к ненулевой задержке добавляется 120 мс."
                                 checked: ConfigService.revealOnEdge
                                 onToggled: v => ConfigService.revealOnEdge = v
                             }
@@ -1211,7 +1211,7 @@ FloatingWindow {
                                     ? "Применение…"
                                     : (ConfigService.autostartStatusText || "Создаёт пользовательский systemd unit для hyprland-session.target")
                                 checked: ConfigService.autostart
-                                enabled: !ConfigService.autostartBusy
+                                enabled: !ConfigService.autostartBusy && !ConfigService.autostartManaged
                                 onToggled: v => ConfigService.setAutostartEnabled(v)
                             }
 

@@ -68,12 +68,12 @@ Singleton {
     // -------------------------------------------------------------------------
     // Behavior settings
     // -------------------------------------------------------------------------
-    property bool autoHide: false
-    property bool hideWhenOccupied: true
+    property bool autoHide: true
+    property bool hideWhenOccupied: false
     property bool smartHide: false
     property bool revealOnEdge: true
-    property int showDelayMs: 110
-    property int hideDelayMs: 420
+    property int showDelayMs: 40
+    property int hideDelayMs: 150
 
     // Monitor selection: "primary" | "focused" | "all" | "specific"
     property string monitorMode: "primary"
@@ -90,6 +90,8 @@ Singleton {
 
     // Hyprland autostart (managed via user systemd unit bound to hyprland-session.target)
     property bool autostart: false
+    property bool autostartManaged: false
+    readonly property string unitPath: root.configHome + "/systemd/user/qs-dock.service"
     property bool autostartBusy: false
     property string autostartStatusText: ""
 
@@ -399,12 +401,12 @@ Singleton {
     }
 
     function resetBehavior() {
-        root.autoHide = false;
-        root.hideWhenOccupied = true;
+        root.autoHide = true;
+        root.hideWhenOccupied = false;
         root.smartHide = false;
         root.revealOnEdge = true;
-        root.showDelayMs = 110;
-        root.hideDelayMs = 420;
+        root.showDelayMs = 40;
+        root.hideDelayMs = 150;
         root.monitorMode = "primary";
         root.selectedMonitor = "";
         root.fullscreenBehavior = "hide";
@@ -451,16 +453,26 @@ Singleton {
     onCustomBorderChanged: scheduleSave()
     onCustomDangerChanged: scheduleSave()
     onAutoHideChanged: {
-        if (autoHide && hideWhenOccupied)
+        if (autoHide) {
             hideWhenOccupied = false;
+            smartHide = false;
+        }
         scheduleSave();
     }
     onHideWhenOccupiedChanged: {
-        if (hideWhenOccupied && autoHide)
+        if (hideWhenOccupied) {
             autoHide = false;
+            smartHide = false;
+        }
         scheduleSave();
     }
-    onSmartHideChanged: scheduleSave()
+    onSmartHideChanged: {
+        if (smartHide) {
+            autoHide = false;
+            hideWhenOccupied = false;
+        }
+        scheduleSave();
+    }
     onRevealOnEdgeChanged: scheduleSave()
     onShowDelayMsChanged: scheduleSave()
     onHideDelayMsChanged: scheduleSave()
@@ -479,15 +491,19 @@ Singleton {
     }
 
     function setAutostartEnabled(enable) {
-        if (root.autostartBusy)
+        if (root.autostartBusy || root.autostartManaged || autostartCheckProc.running)
             return;
         root.autostartBusy = true;
         const shellDir = Quickshell.shellDir;
         const unitDir = root.configHome + "/systemd/user";
-        const unitPath = unitDir + "/qs-dock.service";
+        // Check again inside the process in case Home Manager just switched generations.
+        const guard = 'if [ -L "$1" ]; then exit 2; fi';
         if (enable) {
             const script = [
                 "set -e",
+                guard,
+                'if [ -f "$1" ]; then exec systemctl --user enable qs-dock.service; fi',
+                "set -C",
                 "mkdir -p " + JSON.stringify(unitDir),
                 "EXEC_BIN=$(command -v qs-dock || true)",
                 "ICON_THEME=\"${QS_ICON_THEME:-}\"",
@@ -503,7 +519,7 @@ Singleton {
                 "fi",
                 "ENV_LINE=\"\"",
                 "if [ -n \"$ICON_THEME\" ]; then ENV_LINE=\"Environment=QS_ICON_THEME=$ICON_THEME\"; fi",
-                "cat > " + JSON.stringify(unitPath) + " <<EOF",
+                'cat > "$1" <<EOF',
                 "[Unit]",
                 "Description=QS Dock (macOS-style Wayland Dock)",
                 "PartOf=hyprland-session.target",
@@ -523,16 +539,12 @@ Singleton {
                 "systemctl --user enable qs-dock.service"
             ].join("\n");
             autostartToggleProc.targetState = true;
-            autostartToggleProc.command = ["sh", "-c", script];
+            autostartToggleProc.command = ["sh", "-c", script, "qs-dock-autostart", root.unitPath];
             autostartToggleProc.running = true;
         } else {
-            const script = [
-                "systemctl --user disable qs-dock.service 2>/dev/null || true",
-                "rm -f " + JSON.stringify(unitPath),
-                "systemctl --user daemon-reload || true"
-            ].join("\n");
             autostartToggleProc.targetState = false;
-            autostartToggleProc.command = ["sh", "-c", script];
+            autostartToggleProc.command = ["sh", "-c", guard + "\nsystemctl --user disable qs-dock.service",
+                "qs-dock-autostart", root.unitPath];
             autostartToggleProc.running = true;
         }
     }
@@ -595,12 +607,16 @@ Singleton {
 
     Process {
         id: autostartCheckProc
-        command: ["sh", "-c", "systemctl --user is-enabled qs-dock.service 2>/dev/null || echo disabled"]
+        command: ["sh", "-c", 'if [ -L "$1" ]; then echo managed; fi; systemctl --user is-enabled qs-dock.service 2>/dev/null',
+            "qs-dock-check", root.unitPath]
         stdout: StdioCollector {
             onStreamFinished: {
-                const state = text.trim();
-                root.autostart = (state === "enabled" || state === "static" || state === "linked");
-                root.autostartStatusText = root.autostart
+                const lines = text.trim().split("\n");
+                root.autostartManaged = lines[0] === "managed";
+                root.autostart = ["enabled", "enabled-runtime"].includes(lines[lines.length - 1]);
+                root.autostartStatusText = root.autostartManaged
+                    ? "Служба подключена через символьную ссылку. Настройте автозапуск в Home Manager или systemd."
+                    : root.autostart
                     ? "Активен (systemd: hyprland-session.target)"
                     : "Отключён";
             }

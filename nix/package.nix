@@ -4,6 +4,8 @@
   writeShellApplication,
   writeText,
   quickshell,
+  coreutils,
+  libnotify,
   inter,
 }: let
   qmlSource = stdenvNoCC.mkDerivation {
@@ -40,7 +42,7 @@ in
   writeShellApplication {
     name = "qs-dock";
 
-    runtimeInputs = [quickshell];
+    runtimeInputs = [quickshell coreutils libnotify];
 
     text = ''
       QML_PATH="${qmlSource}/share/qs-dock"

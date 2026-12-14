@@ -16,17 +16,19 @@ Supports both **Hyprland 0.55+ (Lua)** and classic `hyprland.conf`.
 
 - **macOS / iOS Visual Language**: Floating frosted-glass pill centered at the bottom edge of the screen with native Hyprland layer blur (`qs-dock` and `qs-dock-menu`), dual glass border, top specular highlight, and dynamic pill sizing.
 - **Apple-Inspired 240 FPS Animation Physics**:
-  - Cosine magnification wave with synchronized neighbor parting ("Parting Wave") — zero per-frame allocations and zero Wayland input-mask churn.
+  - Icons and spacing adapt to each screen, with room for the magnification wave. The Wayland input region follows the rounded panel and protruding icons.
   - Smooth CoreAnimation `cubic-bezier` slide-in/out transitions.
   - Elastic gravity-based launch bounce with press anticipation.
   - Smooth Drag & Drop reordering for pinned apps.
 - **macOS-Style Downloads Stack & Trash**:
   - Recent files from `~/Downloads` in a floating iOS-style popover with image & SVG thumbnails, file sizes, timestamps, and one-click open.
+  - Drag a row into an application that accepts file drops. To copy local files into `~/Downloads`, drag them to the bottom edge, wait for the dock to appear, and release over the highlighted Downloads icon. Existing files are never overwritten.
   - Live Trash indicator (`user-trash` / `user-trash-full`) with right-click *Empty Trash* action.
 - **iOS `UIContextMenu`-Style Context Menus**:
   - Crisp SF-style vector icons, grouped sections, open window list with focus & individual close buttons, *New Window*, *Pin / Unpin*, *Close*, *Add Application*, and *Dock Settings*.
 - **Smart Workspace Visibility**:
-  - Always visible on empty workspaces and auto-hides when windows are open (`hideWhenOccupied`), plus classic auto-hide, window-overlap Intellihide, and configurable fullscreen behavior.
+  - By default, the dock hides on every workspace. Hold the pointer at the bottom pixel for 40 ms to reveal it (except the outer 8 pixels at either corner). Leaving for 150 ms hides it unless a menu, download stack or drag is active. Fullscreen `hide` adds 120 ms to nonzero reveal delays.
+  - Auto-hide, workspace-based hiding and Intellihide are mutually exclusive. Turn all three off for a persistent dock.
 - **Live Pywal Integration**:
   - Watches `~/.cache/wal/colors.json` and smoothly transitions colors without restarting.
   - Automatic WCAG contrast calculation for legibility on both dark and light wallpapers.
@@ -85,6 +87,8 @@ quickshell --path ~/qs-dock --no-duplicate
 ## Hyprland Frosted-Glass Blur Rules
 
 QS Dock uses the `qs-dock` and `qs-dock-menu` `wlr-layer-shell` namespaces. Add the following layer rules to enable native Hyprland frosted-glass blur and disable Hyprland's default layer slide animation (since QS Dock animates itself in QML).
+
+Disabling blur in Appearance switches to `qs-dock-plain` and `qs-dock-menu-plain`. Keep these namespaces outside your blur rules.
 
 ### For `hyprland.lua` (Hyprland 0.55+)
 
@@ -174,7 +178,9 @@ qs-dock --reload-theme
 qs-dock --status
 ```
 
-You can also open Settings anytime by **right-clicking any icon or the dock background → Settings**.
+With auto-hide enabled, `--show` reveals the dock for two seconds or until you enter it, then normal hover behavior resumes. This works even with edge reveal disabled. `--hide` closes both menus and disables edge reveal until the next `--show` or `--toggle`.
+
+Open Settings by **right-clicking any icon or the dock background → Settings**. If the user service is a symlink, manage autostart through Home Manager or systemd.
 
 ### Mouse Actions
 

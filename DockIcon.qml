@@ -29,10 +29,10 @@ Item {
     signal pressStateChanged(bool pressed)
     signal dragStarted(string key, int pinnedIdx)
     signal dragMoved(real centerInStage)
-    signal dragFinished()
+    signal dragFinished(bool commit)
 
     readonly property bool isSeparator: root.itemType === "separator"
-    readonly property real baseSize: ConfigService.iconSize
+    property real baseSize: ConfigService.iconSize
     property bool dragActive: false
     property real dragOffset: 0
     readonly property real renderedSize: root.baseSize * root.iconScale
@@ -279,7 +279,7 @@ Item {
         id: hitZone
         visible: !root.isSeparator
         anchors.fill: parent
-        anchors.topMargin: -Math.max(0, Math.ceil(root.baseSize * Math.max(0, ConfigService.magnificationScale - 1.0)) + 14)
+        anchors.topMargin: -Math.max(0, Math.ceil(root.renderedSize + 13 - root.height))
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         hoverEnabled: false
         preventStealing: true
@@ -338,7 +338,7 @@ Item {
             root.pressStateChanged(false);
 
             if (wasDragging) {
-                root.dragFinished();
+                root.dragFinished(true);
                 return;
             }
 
@@ -355,7 +355,7 @@ Item {
             root.dragOffset = 0;
             root.pressStateChanged(false);
             if (wasDragging)
-                root.dragFinished();
+                root.dragFinished(false);
         }
     }
 }
